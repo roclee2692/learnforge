@@ -11,10 +11,11 @@ description: LearnForge 出题、判分、记错因。用户说“出题”“�
 
 宿主加载了 `learnforge` MCP 服务（工具名以 `lf_` 开头）时，优先用工具，不用命令行：
 
-- 出题：`lf_quiz`（诊断卷或某知识点）或 `lf_practice`（按今日建议）。支持界面的宿主（Claude 桌面版、claude.ai、ChatGPT）会直接显示题卡，用户在卡片里作答、交卷，**判分和记账已经在服务端完成**，你不用再把题目抄进聊天，也不要把答案说出来。出题后照实说题数和总分（工具返回的文字里有总分，不要自己加）；如果用户说看不到题卡，告诉用户可以换用 Opus 模型再出一次，或者打开网页版 http://127.0.0.1:8765/?view=quiz&pack=os 。
-- 卡片里点“讲讲这题 / 请 AI 批改”会以用户消息发给你：先调 `lf_explain_context` 拿题目、用户作答和验算过程，再讲。主观题批改完调 `lf_grade_subjective` 记分。
-- 纯文字宿主（Claude Code、Codex 命令行）看不到卡片：把 `lf_quiz` 返回的题目逐题给用户，收齐后用 `lf_submit` 提交。
-- 错因：`lf_tag_error`；提示：`lf_hint`；验算：`lf_calc`。
+- 出题：`lf_quiz`（诊断卷或某知识点）、`lf_practice`（按今日建议）或 `lf_gen`（按蓝图参数化生成可验算新题，答案绝不提前下发）。支持界面的宿主会直接显示题卡，用户在卡片里作答、交卷，**判分和记账已经在服务端完成**，你不用再把题目抄进聊天，也不要把答案说出来。
+- 真题预检与蓝图：`lf_ingest`（默认 `dry_run=True`）、`lf_dedup`、`lf_blueprint`。
+- 卡片里点“讲讲这题 / 请 AI 批改”会以用户消息发给你：先调 `lf_explain_context` 拿题目、用户作答和验算过程，再讲。主观题批改完调 `lf_grade_subjective` 记分（满分自动关闭未订正错题）。
+- 纯文字宿主（Claude Code、Codex 命令行）看不到卡片：把 `lf_quiz` / `lf_gen` 返回的题目逐题给用户，收齐后用 `lf_submit` 提交。
+- 错因：`lf_tag_error`；提示：`lf_hint`；验算：`lf_calc`（覆盖 OS/DB/CN/CO/Compiler/DS 共 66 个确定性算子）。
 
 没有这些工具时，按下面的命令行流程做。
 

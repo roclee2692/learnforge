@@ -15,7 +15,13 @@ description: LearnForge 规划学科包。用户说“我要备考 XX”“新�
 | `sources.md` | 资料卡：来源、可信度、对应知识点；“前人踩过的坑”单独列 |
 | `datasets/` | SQL 题的判分数据集（至少两个：教材样例 + 边界数据） |
 
-已经有 `os`（操作系统）和 `db`（数据库原理）两个包。新课：`lf init <pack> --name <课程名>`。
+已经有 `os`（操作系统）、`db`（数据库原理）、`cn`（计算机网络）、`co`（计算机组成原理）、`compiler`（编译原理）与 `ds`（数据结构与算法）六个内置包。新课或任意通用技能领域：`lf init <pack> --name <课程名> --domain <general|exam|growth>`。
+
+## 前人经验、技能沉淀与 NotebookLM 研读（Human Skill）
+
+1. 先收集前人经验、优质资源、技巧与避坑教训：`lf skill add-exp <pack> --file <exp.json>`（`kind` 取 `resource/method/tip/pitfall/insight`，`evidence_level` 取 `high/medium/low/anecdotal`）。
+2. 把高/中证据经验封装为个人可执行技能卡：`lf skill compile <pack> --file <skill.json>`，通过 `lf skill feedback` 实测效用、`lf skill rollback` 无损回滚。
+3. 需要多源研读时导出离线知识包给 Google NotebookLM：`lf notebooklm export <pack>`（零盲测泄露、密钥自动脱敏），研读后用 `lf notebooklm import <pack> <path>`（默认 dry-run，加 `--save` 入库）回流经验。
 
 ## 先问清楚（只问缺的）
 

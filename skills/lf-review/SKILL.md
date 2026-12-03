@@ -13,13 +13,14 @@ description: LearnForge 复习建议。用户打开系统、说“今天学什�
 
 ## 流程
 
-有 learnforge MCP 工具时，第 1 步改为调用 `lf_dashboard`（支持界面的宿主会显示复习面板，用户可以直接点“练这几题”），其余不变。
+有 learnforge MCP 工具时，第 1 步改为调用 `lf_dashboard`（查看跨学科今日复习建议）或 `lf_study_plan`（融合前人经验、瓶颈诊断、个人技能与前置 DAG 的单学科规划；支持多源研读时可调用 `lf_notebooklm_export`），其余不变。
 
 1. 用户说了时间就用用户的时间，没说就用默认值：
 
    ```bash
    lf today --minutes 60
    lf today --pack db --minutes 45
+   lf skill plan os --minutes 60
    ```
 
 2. 把计划用几行讲给用户：每一项是什么、为什么排在这（遗忘程度、考试权重、未订正的错题）、大概多少分钟。原样保留 `lf today` 给的题号。

@@ -1,107 +1,64 @@
-# LearnForge v0.2
+# LearnForge v1.0
 
-AI 驱动的长期学习系统。第一批学科包：操作系统（os）、数据库原理（db）。
+一个**本地优先、数据与宿主分离、结合 Human Skill Engine 的个人终身学习与技能演进引擎**（Python >= 3.11，核心运行依赖仅 `pyyaml>=6`，无 PyYAML 时自动切换纯标准库回退解析器）。
 
-- 代码（引擎 + 技能 + MCP 服务 + 界面）：`/Users/raelon/Drives/D-DevWorkspace/01-活跃项目/07-算法学习与教育/learnforge`
-- 你的数据（私有）：`/Users/raelon/Drives/D-DevWorkspace/01-活跃项目/07-算法学习与教育/learnforge-data`
-- 项目上下文（目标、设计理念、进度、下一步）：`CONTEXT.md`，新协作者先读这份
-- 设计决定、v0.2 多宿主架构、各宿主接入状态：`/Users/raelon/Drives/D-DevWorkspace/01-活跃项目/07-算法学习与教育/learnforge/docs/decisions.md`
+同一核心引擎同时驱动 **CLI（`lf`）**、**MCP 服务（`lf mcp`）** 与 **本地纯白网页（`lf serve`）**，所有学习数据以普通 YAML / JSONL / Markdown 文件保存在本地，不绑定任何模型或平台。
 
-## 安装
+## 核心能力
 
-```bash
-uv tool install --python 3.13 -e '.[book]'
-```
+1. **六学科 66 个确定性验算器（能算的不让模型猜）**
+   - 内置 `os`（操作系统）、`db`（数据库原理，含双数据集 SQLite 实跑判分）、`cn`（计算机网络）、`co`（计算机组成原理）、`compiler`（编译原理）、`ds`（数据结构与算法）六套学科包与诊断卷。
+   - 默认 `lf init-data` 安装 `os`、`db`（共 40 题，保持 v0.2 向后兼容），可通过 `--packs os,db,cn,co,compiler,ds` 按需安装全部六科。
+2. **真题预检、同构去重、蓝图分配与参数化出题**
+   - `lf ingest`：Schema、知识点、同构指纹查重、盲测防撞与确定性验算预检，支持原子落盘（默认 `dry-run`）。
+   - `lf dedup`：支持实体重命名不变性（进程名/属性字母/节点标签同构归一）与快照倒排索引加速。
+   - `lf blueprint`：分值权重与题量权重双口径统计，排除生成题与盲测卷。
+   - `lf gen`：投影重归一化 + 最大余数法槽位分配，生成 100% 通过验算的新题并附带 2~3 级提示，默认不泄露答案。
+3. **Human Skill Engine（通用任意领域学习与技能进化）**
+   - `lf init <pack> --name <名称> --domain <general|exam|growth>` 支持任意学科与技能领域。
+   - `lf skill add-exp / compile / feedback / rollback / plan`：前人经验检索 → 证据筛选 → 版本化技能封装与无损回滚 → 0~1 确定性实证效用演进 → 融合 FSRS-4.5、前置 DAG、错因严重度与技能库的学习规划。
+4. **Google NotebookLM 可插拔离线适配**
+   - `lf notebooklm export <pack>`：导出知识地图、筛选前人经验、个人技能卡、教材目录与脱敏错因摘要（Markdown + `manifest.json`，零盲测读取、密钥自动脱敏）。
+   - `lf notebooklm import <pack> <path>`：将 NotebookLM 导出的研读指南/FAQ（JSON/JSONL/Markdown）校验去重回流至 `experiences.jsonl`。
+   - `lf notebooklm status [--mode offline|cli]`：离线优先，外部 CLI 不可用时优雅回退。
+5. **CLI / MCP / Web 三端状态闭环与强安全隔离**
+   - 盲测卷 `holdout/` 仅限 `lf holdout` 授权命令访问；非授权路径通过单向哈希索引防撞，零打开盲测原文；索引缺失/损坏/过期时写盘 fail-closed。
+   - 本地网页默认纯白 `#FFFFFF` 背景，内置「复习面板」「蓝图与出题」「真题预检」「技能与 NotebookLM」四个联动界面；无 API Key 时自动生成可复制提示词，严禁从配置文件读取明文 `api_key`。
 
-```bash
-lf init-data ~/learnforge-data
-```
-
-第二条会建好你的私有数据仓库，并装入自带的操作系统、数据库学科包和两套诊断卷。
-
-## 三种用法，同一份数据
-
-| 用法 | 怎么开 | 体验 |
-|---|---|---|
-| 独立网页 | 终端运行 `lf serve --open` | 浏览器里刷题、看复习面板；讲题用你的 API key，或复制提示词到任意 AI |
-| 聊天里的界面 | Claude 桌面版（已配置，重启生效） | 对话里直接出现题卡，交卷当场判分记账 |
-| 纯文字插件 | Claude Code、Codex 已接入；DeepSeek Harness 在 设置 → 插件 里加 stdio 命令 `/Users/raelon/.local/bin/lf`，参数 `mcp` | 模型逐题出给你，判分记账照样走引擎 |
-
-## 怎么用
-
-在 Claude Code、DeepSeek Harness、Codex 或 OpenClaw 里直接说话就行，四个技能已经装好：
-
-| 你说 | 触发 | 做什么 |
-|---|---|---|
-| “做一下 OS 诊断卷” / “考考我页面置换” | lf-quiz | 出题、三级提示、判分、记错因 |
-| “讲一下银行家算法” | lf-teach | 摸底 → 讲机制 → 引擎算例题 → 你讲回来 → 一道题验证 |
-| “今天学什么，我有 45 分钟” | lf-review | 按遗忘程度 × 考试权重 × 错因排序，说明理由 |
-| “数据库考试是 1 月 10 号” / “这是往年卷” | lf-plan | 改学科包、导入教材和真题、留盲测卷 |
-
-第一次用，建议先做两套诊断卷（各 20 题、100 分），做完系统就知道你哪里弱了。
-
-## 命令行（可以不用，技能会替你调）
+## 快速开始
 
 ```bash
-lf serve --open
+# 1. 安装（可编辑模式）
+pip install -e .
+
+# 2. 初始化隔离数据仓库（默认 os + db；可加 --packs os,db,cn,co,compiler,ds 安装全部六科）
+LF_DATA=./my-learnforge-data lf init-data ./my-learnforge-data --packs os,db,cn,co,compiler,ds
+
+# 3. 验算全库内置可验算题 & 运行形式化自检
+LF_DATA=./my-learnforge-data lf verify
+LF_DATA=./my-learnforge-data lf selftest
+
+# 4. 按蓝图参数化出题（默认不输出答案）
+LF_DATA=./my-learnforge-data lf gen cn --count 5 --seed 42
+
+# 5. 生成 Human Skill 学习计划 & 导出 NotebookLM 离线知识包
+LF_DATA=./my-learnforge-data lf skill plan os --minutes 60
+LF_DATA=./my-learnforge-data lf notebooklm export os
+
+# 6. 启动本地纯白网页端
+LF_DATA=./my-learnforge-data lf serve --port 8765
 ```
+
+## 离线测试
 
 ```bash
-lf today --minutes 60
+PYTHONPATH=src python3 -B -m unittest discover -s tests -v
 ```
 
-```bash
-lf stats --pack os
-```
+## 文档索引
 
-```bash
-lf paper db
-```
-
-```bash
-lf calc os.page_replace '{"frames":3,"refs":[7,0,1,2,0,3,0,4,2,3,0,3,2,1,2,0,1,7,0,1],"algo":"LRU"}'
-```
-
-```bash
-lf sql db "SELECT Sname FROM Student WHERE NOT EXISTS (SELECT * FROM SC WHERE SC.Sno=Student.Sno AND Cno='1')" --dataset school_edge
-```
-
-```bash
-lf pack os set exam_date 2027-01-10
-```
-
-```bash
-lf book add os /Users/raelon/Downloads/计算机操作系统.pdf
-```
-
-全部命令：`lf --help`；全部验算器：`lf calc --list`。所有命令加 `--json` 输出 JSON。
-
-## 盲测卷
-
-拿到往年真题后，留一套最新的不练，交给 lf-plan 锁进 `holdout/`。考前自己在终端里做（模型不参与、看不到题）：
-
-```bash
-lf holdout run os
-```
-
-## 开发
-
-```bash
-cd /Users/raelon/Drives/D-DevWorkspace/01-活跃项目/07-算法学习与教育/learnforge && ~/.local/share/uv/tools/learnforge/bin/python -m unittest discover tests
-```
-
-```bash
-cd /Users/raelon/Drives/D-DevWorkspace/01-活跃项目/07-算法学习与教育/learnforge-data && lf verify
-```
-
-引擎是可编辑安装（`uv tool install -e`），改代码立即生效。
-
-| 模块 | 作用 |
-|---|---|
-| `store.py` | 数据仓库定位、JSONL 读写、盲测卷锁 |
-| `verifiers/` | OS：调度、银行家、页面置换、磁盘、地址变换、混合索引、位示图；DB：闭包、候选码、范式、最小依赖集、3NF/BCNF 分解、无损判定、可串行化、日志恢复、SQL 判分 |
-| `grade.py` | 判分与出题质检 |
-| `fsrs.py` / `model.py` | 按知识点的 FSRS 掌握度、复习排序、统计 |
-| `book.py` | 教材按页检索（轻量 RAG） |
-| `cli.py` | `lf` 命令 |
-| `skills/` | lf-plan、lf-teach、lf-quiz、lf-review（软链接到各宿主的技能目录） |
+- 架构总览：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- 算法与公式规格：[docs/ALGORITHM_SPEC.md](docs/ALGORITHM_SPEC.md)
+- 出题、去重与蓝图规格：[docs/GENERATION_SPEC.md](docs/GENERATION_SPEC.md)
+- 缺陷审计与修复清单：[docs/CHANGELOG_AUDIT.md](docs/CHANGELOG_AUDIT.md)
+- 历史设计决定：[docs/decisions.md](docs/decisions.md)
