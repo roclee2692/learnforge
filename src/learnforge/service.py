@@ -1,24 +1,25 @@
 """工具层：MCP 服务和本地网页共用的同一组工具。
 
 每个工具接收参数 dict，返回 {"text": 给模型/纯文字宿主看的文字, "data": 给界面用的结构化数据}。
-规则写在这里而不是提示词里：答案只在提交后才返回，判分只由引擎做，错因只能选固定词表。
+规则写在这里而不是提示词里：答案只在提交后才返回，判分只由引擎做，错因只能选固定词表，
+盲测卷 holdout/ 严禁任何非授权路径读取或泄露。
 """
 from __future__ import annotations
 
 import json
 
-from . import book, grade as grading, model, verifiers
+from . import book, grade as grading, human_skill, model, notebooklm, pipeline, verifiers
 from .store import Data, LFError, append_jsonl, stamp
 
 UI_URI = "ui://learnforge/app.html"
 
 
 def _public(q: dict) -> dict:
-    """出给作答者的题目：不含答案、解析、评分要点、验算配置。"""
+    """出给作答者的题目：不含答案、解析、评分要点、验算配置与提示正文。"""
     out = {k: q[k] for k in ("id", "type", "score", "stem", "options", "concept") if k in q}
-    if q["type"] == "calc" and isinstance(q.get("answer"), dict):
+    if q.get("type") == "calc" and isinstance(q.get("answer"), dict):
         out["answer_keys"] = list(q["answer"])
-    if q["type"] == "fill":
+    if q.get("type") == "fill":
         out["blanks"] = len(q["answer"]) if isinstance(q.get("answer"), list) else 1
     out["hint_levels"] = len(q.get("hints") or [])
     return out
@@ -27,7 +28,7 @@ def _public(q: dict) -> dict:
 def _quiz_text(title: str, qs: list) -> str:
     lines = [f"{title}（{len(qs)} 题，共 {sum(q.get('score', 0) for q in qs)} 分）"]
     for i, q in enumerate(qs, 1):
-        lines.append(f"{i}. [{q['id']} · {q['type']} · {q.get('score', '?')} 分] {q['stem']}")
+        lines.append(f"{i}. [{q.get('id', '?')} · {q['type']} · {q.get('score', '?')} 分] {q['stem']}")
         for k, v in (q.get("options") or {}).items():
             lines.append(f"   {k}. {v}")
         if q.get("answer_keys"):
@@ -57,8 +58,8 @@ def quiz(data: Data, pack: str = "os", paper: str | None = "diag", concept: str 
     pub = [_public(q) for q in qs]
     title = f"{data.pack(pack).get('name', pack)} · {paper or concept or '练习'}" if not ids else "练习"
     if not pub:
-        return {"text": "没有符合条件的未做题目。可以换知识点，或者用 lf_add_question 现场出题。",
-                "data": {"view": "quiz", "title": title, "questions": []}}
+        return {"text": "没有符合条件的未做题目。可以换知识点，或者用 lf_gen / lf_add_question 出新题。",
+                "data": {"view": "quiz", "title": title, "pack": pack, "questions": []}}
     return {"text": _quiz_text(title, pub),
             "data": {"view": "quiz", "title": title, "pack": pack, "questions": pub,
                      "causes": model.CAUSE_NAMES}}
@@ -70,7 +71,7 @@ def practice(data: Data, pack: str | None = None, minutes: int = 30) -> dict:
     ids = []
     for it in r["plan"]:
         ids += [q for q in it["questions"] if q not in ids]
-    out = quiz(data, ids=ids[:10]) if ids else quiz(data, pack or "os")
+    out = quiz(data, ids=ids[:10]) if ids else quiz(data, pack or (data.packs()[0] if data.packs() else "os"))
     out["data"]["title"] = "按今日建议练习"
     return out
 
@@ -142,15 +143,18 @@ def submit(data: Data, answers: list) -> dict:
 def grade_subjective(data: Data, q: str, score: float, given: str = "", cause: str | None = None,
                      detail: str = "", feedback: str = "") -> dict:
     qq = data.question(q)
-    if not 0 <= score <= 1:
+    if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1:
         raise LFError("score 是 0~1 的得分率")
-    rec = {"t": stamp(), "q": q, "mode": "quiz", "correct": score >= 0.999, "score": score, "given": given,
+    ts = stamp()
+    rec = {"t": ts, "q": q, "mode": "quiz", "correct": score >= 0.999, "score": float(score), "given": given,
            "hints_used": 0, "grader": "model", "feedback": feedback}
     append_jsonl(data.attempts_path, rec)
+    if score >= 0.999 and q in data.open_errors():
+        append_jsonl(data.errors_path, {"t": ts, "q": q, "event": "fix"})
     if cause:
         tag_error(data, q, cause, detail)
     return {"text": f"{q} 记为得分率 {score:.0%}" + (f"，错因 {model.CAUSE_NAMES[cause]}" if cause else ""),
-            "data": {"q": q, "score": score, "score_max": qq.get("score")}}
+            "data": {"q": q, "score": float(score), "score_max": qq.get("score"), "fixed": score >= 0.999}}
 
 
 def tag_error(data: Data, q: str, cause: str, detail: str = "") -> dict:
@@ -185,6 +189,9 @@ def explain_context(data: Data, q: str) -> dict:
 def dashboard(data: Data, pack: str | None = None, minutes: int | None = None) -> dict:
     t = model.today(data, minutes, pack)
     s = model.stats(data, pack)
+    pack_meta = {p: {"name": data.pack(p).get("name", p),
+                     "domain": data.pack(p).get("domain", data.pack(p).get("mode", "exam"))}
+                 for p in data.packs()}
     lines = [f"今天 {t['minutes']} 分钟的建议："]
     for i, it in enumerate(t["plan"], 1):
         lines.append(f"{i}. [{it['kind']}] {it['name']}：" + "；".join(it["reasons"]) +
@@ -193,8 +200,28 @@ def dashboard(data: Data, pack: str | None = None, minutes: int | None = None) -
         lines.append(f"{p}：预测分（粗估）{st['predicted_score']}，" +
                      "，".join(f"{model.STATUS_NAMES[k]} {v}" for k, v in st["status_count"].items()))
     return {"text": "\n".join(lines),
-            "data": {"view": "dashboard", "today": t, "stats": s, "status_names": model.STATUS_NAMES,
-                     "cause_names": model.CAUSE_NAMES}}
+            "data": {"view": "dashboard", "today": t, "stats": s, "pack_meta": pack_meta,
+                     "status_names": model.STATUS_NAMES, "cause_names": model.CAUSE_NAMES}}
+
+
+def list_packs(data: Data) -> dict:
+    bank = data.bank()
+    items = []
+    for p in data.packs():
+        info = data.pack(p)
+        cmap = data.concept_map(p)
+        qs = [q for q in bank.values() if data.pack_of(q) == p]
+        items.append({
+            "pack": p,
+            "name": info.get("name", p),
+            "domain": info.get("domain", info.get("mode", "exam")),
+            "concepts": len(cmap),
+            "questions": len(qs),
+            "experiences": len(human_skill.experiences(data, p)),
+            "skills": len(human_skill.skills(data, p)),
+        })
+    txt = "\n".join(f"- {it['pack']} ({it['name']}): {it['concepts']} 知识点, {it['questions']} 题" for it in items)
+    return {"text": txt or "暂无已安装学科包。", "data": {"packs": items}}
 
 
 def calc(data: Data, name: str, args: dict | None = None) -> dict:
@@ -203,10 +230,19 @@ def calc(data: Data, name: str, args: dict | None = None) -> dict:
 
 
 def add_question(data: Data, question: dict) -> dict:
-    q = data.add_question(dict(question))
-    v = grading.verify(data, q) if (q.get("verify") or q["type"] == "sql") else {"ok": None}
-    return {"text": f"已入库 {q['id']}；验算：{v['reason'] if v['ok'] is not None else '无'}",
-            "data": {"id": q["id"], "verify": v}}
+    q = dict(question)
+    pack = q.get("pack") or (q.get("concept") or ["?"])[0].split(".")[0]
+    if pack in data.packs():
+        status, verified, _ = pipeline.holdout_status(data, pack)
+        if not verified:
+            raise LFError(f"盲测索引状态为 {status}，写盘已阻断；请先运行 lf holdout reindex {pack}")
+        dup = pipeline.check_duplicate(data, q)
+        if dup["holdout_collision"]:
+            raise LFError("与盲测卷摘要索引碰撞，拒绝入库")
+    saved = data.add_question(q)
+    v = grading.verify(data, saved) if (saved.get("verify") or saved["type"] == "sql") else {"ok": None}
+    return {"text": f"已入库 {saved['id']}；验算：{v['reason'] if v['ok'] is not None else '无'}",
+            "data": {"id": saved["id"], "verify": v}}
 
 
 def book_find(data: Data, pack: str, query: str, k: int = 5) -> dict:
@@ -214,16 +250,121 @@ def book_find(data: Data, pack: str, query: str, k: int = 5) -> dict:
     return {"text": "\n".join(f"[{h['book']} p.{h['page']}] {h['snippet']}" for h in hits), "data": {"hits": hits}}
 
 
+# ---------------------------------------------------------------- v0.3 / v1.0 管道、Human Skill 与 NotebookLM 工具
+
+def ingest_tool(data: Data, records: list, pack: str | None = None, source: str = "real",
+                paper: str | None = None, dry_run: bool = True, allow_near_dup: bool = False,
+                atomic: bool = True) -> dict:
+    r = pipeline.ingest_questions(data, records, pack=pack, source=source, paper=paper,
+                                  dry_run=dry_run, allow_near_dup=allow_near_dup, atomic=atomic)
+    mode = "预检（未写盘）" if r["dry_run"] else "入库"
+    txt = (f"真题{mode}：接收 {len(r['accepted'])}，拒绝 {len(r['rejected'])}，"
+           f"落盘 {len(r['saved_ids'])}；盲测索引 {r['holdout_index_status']}")
+    return {"text": txt, "data": r}
+
+
+def dedup_tool(data: Data, question: dict, threshold: float = 0.82) -> dict:
+    r = pipeline.check_duplicate(data, question, threshold=threshold)
+    txt = f"查重结果：duplicate={r['duplicate']}，{r['reason']}（相似度 {r['similarity']}）"
+    return {"text": txt, "data": r}
+
+
+def blueprint_tool(data: Data, pack: str, include_seed: bool = False, write: bool = False) -> dict:
+    r = pipeline.build_blueprint(data, pack, include_seed=include_seed, write=write)
+    top = sorted(r["weights"].items(), key=lambda x: -x[1])[:5]
+    top_txt = "、".join(f"{c}({w:.0%})" for c, w in top if w) or "无"
+    txt = (f"{pack} 蓝图（样本 {r['sample_size']}，来源 {r['source']}）："
+           f"主要权重 {top_txt}；覆盖缺口 {len(r['coverage_gaps'])} 个")
+    return {"text": txt, "data": r}
+
+
+def gen_tool(data: Data, pack: str, count: int = 10, concepts: list | None = None,
+             types: list | None = None, seed: int | None = None, save: bool = False,
+             paper: str | None = None) -> dict:
+    r = pipeline.generate_questions(data, pack, count=count, concepts=concepts, types=types,
+                                    seed=seed, save=save, paper=paper)
+    # 红线：作答前剥离答案、解析、提示正文与验算配置
+    pub_qs = [_public(q) for q in r["generated"]]
+    out = dict(r)
+    out["generated"] = pub_qs
+    out["questions"] = pub_qs
+    out["view"] = "quiz" if (save and pub_qs) else "generated"
+    out["title"] = f"{data.pack(pack).get('name', pack)} · 智能出题"
+    out["causes"] = model.CAUSE_NAMES
+    txt = (f"已为 {pack} 生成 {len(pub_qs)} 题（少出 {r['skipped']}，seed={r['seed']}，"
+           f"盲测索引 {r['holdout_index_status']}，已保存 {len(r['saved_ids'])} 题）。\n"
+           + _quiz_text(out["title"], pub_qs)) if pub_qs else f"{pack} 未能生成符合条件的新题（少出 {r['skipped']}）。"
+    return {"text": txt, "data": out}
+
+
+def study_plan_tool(data: Data, pack: str, minutes: int = 60) -> dict:
+    r = human_skill.build_study_plan(data, pack, minutes=minutes)
+    r["all_experiences"] = human_skill.experiences(data, pack)
+    r["all_skills"] = human_skill.skills(data, pack)
+    lines = [f"{pack} · {minutes} 分钟学习规划（已安排 {r['planned_minutes']} 分钟）："]
+    for it in r["review_tasks"]:
+        lines.append(f"- [{it['kind']}] {it['name']}（{it['minutes']} 分钟）：{it['reason']}")
+    if r["prior_experiences"]:
+        lines.append(f"参考前人高/中证据经验 {len(r['prior_experiences'])} 条；推荐个人技能 {len(r['recommended_skills'])} 个。")
+    return {"text": "\n".join(lines), "data": r}
+
+
+def skill_add_exp_tool(data: Data, pack: str, entry: dict) -> dict:
+    r = human_skill.add_experience(data, pack, entry)
+    return {"text": f"已添加经验 {r['id']}：{r['title']}（{r['kind']}/{r['evidence_level']}）", "data": r}
+
+
+def skill_compile_tool(data: Data, pack: str, skill: dict) -> dict:
+    r = human_skill.compile_skill(data, pack, skill)
+    return {"text": f"已封装技能 {r['skill_id']} v{r['version']}（基于 {len(r['experience_ids'])} 条经验）", "data": r}
+
+
+def skill_feedback_tool(data: Data, pack: str, skill_id: str, outcome: dict) -> dict:
+    r = human_skill.record_skill_outcome(data, pack, skill_id, outcome)
+    return {"text": f"已记录技能 {skill_id} 实测反馈：效用 {r['utility_score']}，状态 {r['status']}", "data": r}
+
+
+def skill_rollback_tool(data: Data, pack: str, skill_id: str, version: int) -> dict:
+    r = human_skill.rollback_skill(data, pack, skill_id, version)
+    return {"text": f"已将技能 {skill_id} 无损回滚至 v{version}（新版本 v{r['version']}）", "data": r}
+
+
+def notebooklm_export_tool(data: Data, pack: str, out_dir: str | None = None,
+                           include_experiences: bool = True, include_book_toc: bool = True,
+                           include_error_summary: bool = True) -> dict:
+    target = out_dir or str(data.p("exports", "notebooklm", pack))
+    r = notebooklm.export_notebook_bundle(
+        data, pack, target,
+        include_experiences=include_experiences,
+        include_book_toc=include_book_toc,
+        include_error_summary=include_error_summary,
+    )
+    txt = f"已导出 {pack} 的 NotebookLM 离线知识包至 {r['out_dir']}（{len(r['files'])} 份 Markdown + manifest.json，零盲测泄露）。"
+    return {"text": txt, "data": r}
+
+
+def notebooklm_import_tool(data: Data, pack: str, bundle_path: str, dry_run: bool = True) -> dict:
+    r = notebooklm.import_notebook_insights(data, pack, bundle_path, dry_run=dry_run)
+    mode = "预检" if r["dry_run"] else "导入"
+    txt = f"NotebookLM 研读洞见{mode}：接收 {len(r['accepted'])}，重复 {len(r['duplicates'])}，拒绝 {len(r['rejected'])}。"
+    return {"text": txt, "data": r}
+
+
+def notebooklm_status_tool(data: Data, mode: str = "offline") -> dict:
+    r = notebooklm.notebooklm_status(data, mode=mode)
+    return {"text": f"NotebookLM [{r['mode']}] 可用={r['available']}：{r['reason']}", "data": r}
+
+
 # ---------------------------------------------------------------- 工具清单
 
 S = lambda **p: {"type": "object", "properties": p}  # noqa: E731
-STR, INT, NUM = {"type": "string"}, {"type": "integer"}, {"type": "number"}
+STR, INT, NUM, BOOL = {"type": "string"}, {"type": "integer"}, {"type": "number"}, {"type": "boolean"}
 
 TOOLS = [
     {"name": "lf_quiz", "fn": quiz, "ui": True,
      "description": "出一组题（默认是诊断卷里还没做的前 10 题），在界面里显示为可作答的题卡。答案不会下发，提交后由引擎判分。"
-                    "pack：os（操作系统）或 db（数据库）；paper：试卷名，默认 diag；concept：只出某个知识点前缀的题。",
-     "schema": S(pack=STR, paper=STR, concept=STR, count=INT, only_new={"type": "boolean"},
+                    "pack：os / db / cn / co / compiler / ds 或任意自定义学科包；paper：试卷名，默认 diag。",
+     "schema": S(pack=STR, paper=STR, concept=STR, count=INT, only_new=BOOL,
                  ids={"type": "array", "items": STR})},
     {"name": "lf_practice", "fn": practice, "ui": True,
      "description": "按今日复习建议挑一组题（未订正的错题优先），显示为题卡。",
@@ -246,23 +387,77 @@ TOOLS = [
                     "detail 写一句具体到步骤的话。",
      "schema": {"type": "object", "required": ["q", "cause"], "properties": {"q": STR, "cause": STR, "detail": STR}}},
     {"name": "lf_grade_subjective", "fn": grade_subjective,
-     "description": "记录你按 rubric 批改主观题的结果。score 是 0~1 的得分率；没满分时给 cause 和 detail。",
+     "description": "记录你按 rubric 批改主观题的结果。score 是 0~1 的得分率；满分自动关闭未订正错题，没满分时给 cause 和 detail。",
      "schema": {"type": "object", "required": ["q", "score"],
                 "properties": {"q": STR, "score": NUM, "given": STR, "cause": STR, "detail": STR, "feedback": STR}}},
     {"name": "lf_explain_context", "fn": explain_context,
      "description": "讲题前调用：返回题目、参考答案、解析、用户的作答和验算器的逐步过程。讲解以它为准，不要心算。",
      "schema": {"type": "object", "required": ["q"], "properties": {"q": STR}}},
     {"name": "lf_calc", "fn": calc,
-     "description": "调用确定性验算器（页面置换、调度、银行家、磁盘、闭包、候选码、范式、分解、可串行化、日志恢复等），"
-                    "返回结果和逐步过程。name 例如 os.page_replace、db.keys。",
+     "description": "调用确定性验算器（OS/DB/CN/CO/Compiler/DS 共 60+ 算子），返回精确结果和逐步过程。",
      "schema": {"type": "object", "required": ["name"], "properties": {"name": STR, "args": {"type": "object"}}}},
     {"name": "lf_add_question", "fn": add_question,
-     "description": "把一道新题入库（现场出题、从试卷照片切出来的真题）。真题入库前必须先让用户确认切分结果。"
-                    "计算题带 verify 字段会自动验算。",
+     "description": "把一道新题入库（需先通过验算与盲测防撞校验）。计算题带 verify 字段会自动验算。",
      "schema": {"type": "object", "required": ["question"], "properties": {"question": {"type": "object"}}}},
     {"name": "lf_book_find", "fn": book_find,
      "description": "在已导入的教材里按关键词检索，返回页码和片段。",
      "schema": {"type": "object", "required": ["pack", "query"], "properties": {"pack": STR, "query": STR, "k": INT}}},
+    # ---- v0.3 / v1.0 新增三端共享工具 ----
+    {"name": "lf_packs", "fn": list_packs, "visibility": ["model", "app"],
+     "description": "列出当前数据仓库已安装的所有学科包及知识点/题库/经验/技能数量。",
+     "schema": S()},
+    {"name": "lf_ingest", "fn": ingest_tool, "visibility": ["model", "app"],
+     "description": "真题批量校验与原子入库（默认 dry_run=True 只预检不写盘；严禁读 holdout 原文）。",
+     "schema": {"type": "object", "required": ["records"],
+                "properties": {"records": {"type": "array", "items": {"type": "object"}},
+                               "pack": STR, "source": STR, "paper": STR,
+                               "dry_run": BOOL, "allow_near_dup": BOOL, "atomic": BOOL}}},
+    {"name": "lf_dedup", "fn": dedup_tool, "visibility": ["model", "app"],
+     "description": "对单道候选题目做同构指纹查重与盲测单向索引防撞检查。",
+     "schema": {"type": "object", "required": ["question"],
+                "properties": {"question": {"type": "object"}, "threshold": NUM}}},
+    {"name": "lf_blueprint", "fn": blueprint_tool, "visibility": ["model", "app"],
+     "description": "统计学科包分值权重、题量权重与覆盖缺口（排除生成题与盲测卷）。",
+     "schema": {"type": "object", "required": ["pack"],
+                "properties": {"pack": STR, "include_seed": BOOL, "write": BOOL}}},
+    {"name": "lf_gen", "fn": gen_tool, "ui": True, "visibility": ["model", "app"],
+     "description": "按蓝图最大余数槽位参数化生成可验算新题（返回前自动剥离答案与提示正文）。",
+     "schema": {"type": "object", "required": ["pack"],
+                "properties": {"pack": STR, "count": INT, "concepts": {"type": "array", "items": STR},
+                               "types": {"type": "array", "items": STR}, "seed": INT,
+                               "save": BOOL, "paper": STR}}},
+    {"name": "lf_study_plan", "fn": study_plan_tool, "visibility": ["model", "app"],
+     "description": "Human Skill 通用学习规划：融合前人高证据经验、瓶颈诊断、个人技能与 FSRS+DAG 拓扑学习序列。",
+     "schema": {"type": "object", "required": ["pack"],
+                "properties": {"pack": STR, "minutes": INT}}},
+    {"name": "lf_skill_add_exp", "fn": skill_add_exp_tool, "visibility": ["model", "app"],
+     "description": "录入一条前人经验/资源/方法/技巧/避坑教训到 packs/<pack>/experiences.jsonl。",
+     "schema": {"type": "object", "required": ["pack", "entry"],
+                "properties": {"pack": STR, "entry": {"type": "object"}}}},
+    {"name": "lf_skill_compile", "fn": skill_compile_tool, "visibility": ["model", "app"],
+     "description": "将筛选后的经验封装为带递增版本号的可执行个人技能卡。",
+     "schema": {"type": "object", "required": ["pack", "skill"],
+                "properties": {"pack": STR, "skill": {"type": "object"}}}},
+    {"name": "lf_skill_feedback", "fn": skill_feedback_tool, "visibility": ["model", "app"],
+     "description": "记录个人技能实测结果，计算 0~1 效用分并更新技能状态。",
+     "schema": {"type": "object", "required": ["pack", "skill_id", "outcome"],
+                "properties": {"pack": STR, "skill_id": STR, "outcome": {"type": "object"}}}},
+    {"name": "lf_skill_rollback", "fn": skill_rollback_tool, "visibility": ["model", "app"],
+     "description": "无损回滚技能卡到指定历史版本。",
+     "schema": {"type": "object", "required": ["pack", "skill_id", "version"],
+                "properties": {"pack": STR, "skill_id": STR, "version": INT}}},
+    {"name": "lf_notebooklm_export", "fn": notebooklm_export_tool, "visibility": ["model", "app"],
+     "description": "导出指定学科包的 Google NotebookLM 离线知识包（Markdown 源文档 + manifest.json，零盲测泄露）。",
+     "schema": {"type": "object", "required": ["pack"],
+                "properties": {"pack": STR, "out_dir": STR, "include_experiences": BOOL,
+                               "include_book_toc": BOOL, "include_error_summary": BOOL}}},
+    {"name": "lf_notebooklm_import", "fn": notebooklm_import_tool, "visibility": ["model", "app"],
+     "description": "解析 NotebookLM 导出的研读摘要/学习指南/FAQ 并校验去重回流至 experiences.jsonl（默认 dry_run=True）。",
+     "schema": {"type": "object", "required": ["pack", "bundle_path"],
+                "properties": {"pack": STR, "bundle_path": STR, "dry_run": BOOL}}},
+    {"name": "lf_notebooklm_status", "fn": notebooklm_status_tool, "visibility": ["model", "app"],
+     "description": "检查 Google NotebookLM 适配层状态（offline / cli，离线优先优雅回退）。",
+     "schema": S(mode=STR)},
 ]
 
 

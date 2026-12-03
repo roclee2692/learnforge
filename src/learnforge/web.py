@@ -1,9 +1,8 @@
-"""本地网页版：`lf serve` 在 127.0.0.1 上起一个小服务，浏览器打开就能刷题、看复习面板。
+"""本地网页版：`lf serve` 在 127.0.0.1 上起一个小服务，浏览器打开就能刷题、看复习面板、
+按蓝图出题、预检导入真题、管理 Human Skill 与导出 NotebookLM 离线知识包。
 
 和 MCP 服务用同一个界面文件（ui/app.html）、同一组工具（service.TOOLS），数据也是同一份。
-需要 AI 讲题时：配置了 API key 就直接调（OpenAI 兼容接口，默认 DeepSeek）；没配就给一段提示词，
-复制到任何 AI 聊天里（DeepSeek 网页版、豆包、ChatGPT……）都能用。
-/host-test 是一个最小的 MCP Apps 宿主模拟器，用来在本机测试“聊天里的界面”那条路径。
+安全红线：API Key 仅从环境变量读取，严禁读取或回退配置文件里的明文 api_key。
 """
 from __future__ import annotations
 
@@ -13,15 +12,15 @@ import re
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import yaml
-
-from . import service
+from . import service, yamlcompat as yaml
 from .mcp_server import ui_html
 from .store import CONFIG, Data, LFError
 
+MAX_BODY_BYTES = 2 * 1024 * 1024
+
 HOST_TEST = """<!doctype html><html><head><meta charset="utf-8"><title>MCP Apps 宿主模拟器</title>
-<style>body{font:14px -apple-system,sans-serif;margin:0;display:grid;grid-template-columns:1fr 320px;height:100vh}
-iframe{width:100%;border:0;border-right:1px solid #ddd}#log{padding:12px;overflow:auto;background:#f6f5f1}
+<style>body{font:14px -apple-system,sans-serif;margin:0;display:grid;grid-template-columns:1fr 320px;height:100vh;background:#ffffff;color:#1f1e1c}
+iframe{width:100%;border:0;border-right:1px solid #ddd;background:#ffffff}#log{padding:12px;overflow:auto;background:#f8f9fa}
 #log div{margin:0 0 8px;white-space:pre-wrap;word-break:break-all}.chat{color:#185fa5}</style></head><body>
 <iframe id="f" src="/app.html"></iframe><div id="log"><b>宿主日志</b></div>
 <script>
@@ -29,7 +28,7 @@ const f=document.getElementById('f'),log=document.getElementById('log');
 const tool=new URLSearchParams(location.search).get('tool')||'lf_quiz';
 const args=JSON.parse(new URLSearchParams(location.search).get('args')||'{"pack":"os","count":3}');
 const theme=new URLSearchParams(location.search).get('theme')||'light';
-document.body.style.background=theme==='dark'?'#1f1e1c':'#fff';
+document.body.style.background=theme==='dark'?'#1f1e1c':'#ffffff';
 const hostVars={'--color-background-primary':'light-dark(#ffffff, #30302e)','--color-text-primary':'light-dark(#141413, #faf9f5)','--color-border-primary':'light-dark(rgba(0,0,0,.15), rgba(255,255,255,.15))'};
 function L(t,c){const d=document.createElement('div');if(c)d.className=c;d.textContent=t;log.appendChild(d);log.scrollTop=1e9}
 async function call(name,a){const r=await fetch('/api/call',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,arguments:a})});const j=await r.json();
@@ -46,13 +45,18 @@ window.addEventListener('message',async e=>{const m=e.data;if(!m||m.jsonrpc!=='2
 
 
 def llm_config(data: Data) -> dict:
+    """读取 LLM 端点与环境变量名配置；明文 api_key 字段将被严格剥离并禁止使用。"""
     cfg = {}
     if CONFIG.exists():
         cfg.update((yaml.safe_load(CONFIG.read_text(encoding="utf-8")) or {}).get("llm") or {})
     cfg.update(data.cfg.get("llm") or {})
+    # 安全红线：严禁使用或保留配置文件中的明文 api_key
+    has_plaintext = bool(cfg.pop("api_key", None))
     cfg.setdefault("base_url", "https://api.deepseek.com")
     cfg.setdefault("model", "deepseek-chat")
     cfg.setdefault("api_key_env", "DEEPSEEK_API_KEY")
+    if has_plaintext:
+        cfg["_plaintext_key_ignored"] = True
     return cfg
 
 
@@ -74,7 +78,11 @@ def build_prompt(data: Data, q: str | None, mode: str, text: str) -> str:
 
 
 def call_llm(cfg: dict, prompt: str) -> str:
-    key = os.environ.get(cfg["api_key_env"]) or cfg.get("api_key")
+    """只从环境变量读取 API Key；配置文件中即使写有明文 api_key 也会被拒绝。"""
+    if cfg.get("api_key"):
+        raise LFError("安全限制：禁止在配置中传递明文 api_key，请改为通过环境变量提供")
+    env_name = cfg.get("api_key_env") or "DEEPSEEK_API_KEY"
+    key = os.environ.get(env_name)
     if not key:
         raise LFError("no-key")
     req = urllib.request.Request(cfg["base_url"].rstrip("/") + "/chat/completions",
@@ -97,29 +105,59 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def _read_json(self) -> dict:
+        raw_len = self.headers.get("Content-Length", "0")
+        try:
+            length = int(raw_len)
+        except ValueError as e:
+            raise ValueError("Content-Length 非法") from e
+        if length < 0 or length > MAX_BODY_BYTES:
+            raise ValueError(f"请求体大小超限（上限 {MAX_BODY_BYTES} 字节）")
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            obj = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as e:
+            raise ValueError(f"请求体不是合法 JSON：{e}") from e
+        if not isinstance(obj, dict):
+            raise ValueError("请求体必须是 JSON 对象")
+        return obj
+
     def do_GET(self):
         path = self.path.split("?")[0]
         if path in ("/", "/app.html"):
             return self._send(200, ui_html(), "text/html; charset=utf-8")
         if path == "/host-test":
             return self._send(200, HOST_TEST, "text/html; charset=utf-8")
+        if path == "/health":
+            return self._send(200, json.dumps({"ok": True}))
         self._send(404, json.dumps({"error": "not found"}))
 
     def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
-        data = Data()
+        path = self.path.split("?")[0]
         try:
-            if self.path == "/api/call":
-                r = service.call(body["name"], body.get("arguments") or {}, data)
+            body = self._read_json()
+        except ValueError as e:
+            return self._send(400, json.dumps({"error": str(e)}, ensure_ascii=False))
+        try:
+            data = Data()
+            if path == "/api/call":
+                name = body.get("name")
+                if not isinstance(name, str) or not name.strip():
+                    return self._send(400, json.dumps({"error": "缺少工具名 name"}, ensure_ascii=False))
+                args = body.get("arguments")
+                if args is not None and not isinstance(args, dict):
+                    return self._send(400, json.dumps({"error": "arguments 必须是对象"}, ensure_ascii=False))
+                r = service.call(name, args or {}, data)
                 return self._send(200, json.dumps({"text": r["text"], "data": r["data"]}, ensure_ascii=False, default=str))
-            if self.path == "/api/explain":
+            if path == "/api/explain":
                 mode, q = body.get("mode", "explain"), body.get("q")
                 prompt = build_prompt(data, q, mode, body.get("text", ""))
                 cfg = llm_config(data)
                 try:
                     text = call_llm(cfg, prompt)
                 except LFError:
-                    return self._send(200, json.dumps({"prompt": prompt, "note": f"没有找到 API key（环境变量 {cfg['api_key_env']}）。"
+                    extra = "（检测到配置文件含明文 api_key，出于安全已忽略，请改用环境变量。）" if cfg.get("_plaintext_key_ignored") else ""
+                    return self._send(200, json.dumps({"prompt": prompt, "note": f"没有找到 API key（环境变量 {cfg['api_key_env']}）。{extra}"
                                                        "把下面的提示词复制到任意 AI 聊天里（DeepSeek、豆包、ChatGPT 都行）："},
                                                       ensure_ascii=False))
                 if mode == "grade" and q:
@@ -132,14 +170,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, json.dumps({"text": text}, ensure_ascii=False))
             self._send(404, json.dumps({"error": "not found"}))
         except (LFError, KeyError, TypeError, ValueError) as e:
-            self._send(200, json.dumps({"error": str(e)}, ensure_ascii=False))
+            self._send(400, json.dumps({"error": str(e)}, ensure_ascii=False))
         except Exception as e:  # 讲题接口的网络错误等
-            self._send(200, json.dumps({"error": f"{type(e).__name__}: {e}"}, ensure_ascii=False))
+            self._send(500, json.dumps({"error": f"{type(e).__name__}: {e}"}, ensure_ascii=False))
+
+
+def make_server(port: int = 8765) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 
 def serve(port: int = 8765, open_browser: bool = False):
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    url = f"http://127.0.0.1:{port}/"
+    srv = make_server(port)
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
     print(f"LearnForge 网页版：{url}（Ctrl+C 退出）", flush=True)
     if open_browser:
         import webbrowser
@@ -148,3 +190,5 @@ def serve(port: int = 8765, open_browser: bool = False):
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        srv.server_close()

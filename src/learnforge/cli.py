@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import book, grade as grading, model, verifiers
+from . import book, grade as grading, human_skill, model, pipeline, verifiers
 from .store import MARKER, Data, LFError, append_jsonl, read_jsonl, register, set_yaml_key, stamp
 
 JSON = False
@@ -47,7 +47,7 @@ DATA_FILES = {
 }
 
 PACK_FILES = {
-    "pack.yaml": "name: {name}\nmode: exam            # exam：以盲测分为验收；growth：以项目和面试为验收\n"
+    "pack.yaml": "name: {name}\nmode: {mode}            # general：通用学习；exam：以盲测分为验收；growth：以项目和面试为验收\n"
                  "exam_date: null\ntextbook: null\nscope: null\n",
     "map.yaml": "# 能力地图：章节 → 知识点 → 前置依赖\nchapters: []\n",
     "blueprint.yaml": "# 考点权重（从真题统计；没有真题时按教材估）\nweights: {{}}\ntypes: {{}}\n",
@@ -71,13 +71,18 @@ def cmd_init_data(a):
 
 
 def install_packs(root: Path, names: list | None = None) -> list:
-    """把软件自带的学科包（能力地图、权重、资料卡、SQL 数据集、诊断卷）装进数据仓库。已存在的文件不覆盖。"""
+    """把软件自带的学科包（能力地图、权重、资料卡、SQL 数据集、诊断卷）装进数据仓库。已存在的文件不覆盖。
+
+    无参默认只装 db、os（保持 v0.2 行为）；cn 等新包用 --packs os,db,cn 显式安装。
+    """
     import shutil
     from importlib import resources
+    if names is None:
+        names = ["db", "os"]
     src = resources.files("learnforge").joinpath("packs")
     done = []
     for pack in sorted(p.name for p in src.iterdir() if p.is_dir()):
-        if names and pack not in names:
+        if pack not in names:
             continue
         dst = root / "packs" / pack
         for f in src.joinpath(pack).iterdir():
@@ -103,8 +108,9 @@ def cmd_init(a):
     d.mkdir(parents=True, exist_ok=True)
     for rel, content in PACK_FILES.items():
         if not (d / rel).exists():
-            (d / rel).write_text(content.format(name=a.name or a.pack), encoding="utf-8")
-    emit({"pack": a.pack, "path": str(d)}, lambda o: print(f"学科包骨架：{o['path']}"))
+            (d / rel).write_text(content.format(name=a.name or a.pack, mode=a.domain), encoding="utf-8")
+    emit({"pack": a.pack, "path": str(d), "domain": a.domain},
+         lambda o: print(f"学科包骨架：{o['path']}（{o['domain']} 模式）"))
 
 
 def cmd_pack(a):
@@ -209,6 +215,8 @@ def _render_q(q: dict, n: int | None = None, with_answer: bool = False):
         print(f"   {k}. {v}")
     if q["type"] == "calc" and isinstance(q.get("answer"), dict):
         print(f"   （作答时依次给出：{'、'.join(q['answer'])}）")
+    elif q.get("answer_keys"):
+        print(f"   （作答时依次给出：{'、'.join(q['answer_keys'])}）")
     if with_answer:
         print(f"   答案：{json.dumps(q.get('answer'), ensure_ascii=False)}")
         if q.get("explain"):
@@ -409,23 +417,33 @@ def cmd_book(a):
 def cmd_holdout(a):
     data = Data()
     hd = data.root / "holdout"
+    if a.action == "reindex":
+        emit(pipeline.reindex_holdout(data, a.pack),
+             lambda o: [print(f"{p}: 索引已重建（{v['files']} 个文件，{v['hashes']} 条摘要）")
+                        for p, v in o.items()] or print("holdout/ 下没有盲测卷文件"))
+        return
+    if not a.pack:
+        raise LFError("holdout add/count/run 需要指定学科包")
     files = sorted(hd.glob(f"{a.pack}*.jsonl"))
     if a.action == "add":
         src = Path(a.file)
+        hd.mkdir(parents=True, exist_ok=True)
         dst = hd / f"{a.pack}-{src.stem}.jsonl"
         dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
-        emit({"locked": str(dst), "questions": len(read_jsonl(dst, allow_holdout=True))})
+        idx = pipeline.reindex_holdout(data, a.pack)
+        emit({"locked": str(dst), "questions": len(read_jsonl(dst, allow_holdout=True)),
+              "index": idx.get(a.pack, {})})
         return
     qs = [q for f in files for q in read_jsonl(f, allow_holdout=True)]
     if a.action == "count":
         emit({"pack": a.pack, "questions": len(qs), "score": sum(q.get("score", 0) for q in qs)})
         return
-    # run：交互式盲测，只在终端里由你本人作答
+    # run：交互式盲测，只在终端里由你本人作答；交卷前不显示答案/解析/提示/验算配置
     print(f"盲测：{len(qs)} 题。只显示题目，作答后不显示答案；主观题记为待人工评分。\n")
     total = got = 0
     run = stamp()
     for i, q in enumerate(qs, 1):
-        _render_q({k: v for k, v in q.items() if k not in ("answer", "explain")}, i)
+        _render_q(_public(q, False), i)
         ans = input("你的答案> ")
         total += q.get("score", 0)
         if q["type"] in grading.OBJECTIVE:
@@ -463,7 +481,183 @@ def cmd_note(a):
     emit({"saved": str(f)})
 
 
+# ---------------------------------------------------------------- v0.3 管道命令
+
+def _read_records(file: str | None) -> list:
+    raw = Path(file).read_text(encoding="utf-8") if file and file != "-" else sys.stdin.read()
+    try:
+        obj = json.loads(raw)
+        return obj if isinstance(obj, list) else [obj]
+    except json.JSONDecodeError:
+        return [json.loads(l) for l in raw.splitlines() if l.strip()]
+
+
+def cmd_ingest(a):
+    data = Data()
+    recs = _read_records(a.file)
+    r = pipeline.ingest_questions(data, recs, pack=a.pack, source=a.source, paper=a.paper,
+                                  dry_run=not a.save, allow_near_dup=a.allow_near_dup,
+                                  atomic=not a.no_atomic)
+
+    def human(o):
+        mode = "预检（未写盘）" if o["dry_run"] else "入库"
+        print(f"{mode}：接收 {len(o['accepted'])}，拒绝 {len(o['rejected'])}，"
+              f"落盘 {len(o['saved_ids'])}；盲测索引 {o['holdout_index_status']}")
+        for rej in o["rejected"]:
+            print(f"  ✗ #{rej['index']} {rej.get('id') or ''}: {rej['reason']}")
+        for qid in o["saved_ids"]:
+            print(f"  ✓ {qid}")
+    emit(r, human)
+    if not r["ok"]:
+        sys.exit(1)
+
+
+def cmd_dedup(a):
+    data = Data()
+    if a.id:
+        q = data.question(a.id)
+    else:
+        recs = _read_records(a.file)
+        if len(recs) != 1:
+            raise LFError("dedup 一次只查一道题")
+        q = recs[0]
+    emit(pipeline.check_duplicate(data, q, threshold=a.threshold))
+
+
+def cmd_blueprint(a):
+    data = Data()
+    r = pipeline.build_blueprint(data, a.pack, include_seed=a.include_seed, write=a.write)
+
+    def human(o):
+        print(f"{o['pack']}：样本 {o['sample_size']}（{o['source']}）"
+              + ("，已写入 blueprint.yaml" if o["written"] else ""))
+        for c, w in sorted(o["weights"].items(), key=lambda x: -x[1]):
+            if w:
+                print(f"  {c:<30} 分值 {w:.1%}  题量 {o['count_weights'].get(c, 0):.1%}")
+        if o["coverage_gaps"]:
+            print("覆盖缺口：" + ", ".join(o["coverage_gaps"]))
+    emit(r, human)
+
+
+def cmd_gen(a):
+    data = Data()
+    r = pipeline.generate_questions(
+        data, a.pack, count=a.count,
+        concepts=a.concepts.split(",") if a.concepts else None,
+        types=a.types.split(",") if a.types else None,
+        seed=a.seed, save=a.save, paper=a.paper)
+    if JSON:
+        out = dict(r)
+        out["generated"] = [_public(q, a.with_answers) for q in r["generated"]]
+        emit(out)
+        return
+    st = r["stats"]
+    print(f"# {a.pack} 参数化出题（seed={r['seed']}）：生成 {len(r['generated'])} 题，"
+          f"少出 {r['skipped']}；盲测索引 {r['holdout_index_status']}\n")
+    for i, q in enumerate(r["generated"], 1):
+        _render_q(q, i, a.with_answers)
+    print(f"槽位偏差 L1={st['allocation_deviation']['l1_distance']}，"
+          f"最大偏差={st['allocation_deviation']['max_abs_deviation']}")
+    for c, info in st["shortfall_reasons"].items():
+        print(f"  少出 {c}: {info['reason']}（要 {info['requested']}，出 {info['filled']}）")
+    if r.get("warning"):
+        print(r["warning"])
+    if r["saved_ids"]:
+        print("已入库：" + " ".join(r["saved_ids"]))
+
+
+def cmd_skill(a):
+    data = Data()
+    if a.action == "plan":
+        r = human_skill.build_study_plan(data, a.pack, minutes=a.minutes)
+
+        def human(o):
+            print(f"{o['pack']} · {o['minutes']} 分钟规划（约 {o['planned_minutes']} 分钟）")
+            for it in o["review_tasks"]:
+                print(f"  [{it['kind']}] {it['name']}（{it['minutes']} 分钟）：{it['reason']}")
+            for it in o["next_actions"]:
+                print(f"  [新学] {it['name']}（{it['minutes']} 分钟）：{it['reason']}")
+            for e in o["prior_experiences"]:
+                print(f"  经验[{e['evidence_level']}] {e['title']}：{e['summary']}")
+            for s in o["recommended_skills"]:
+                print(f"  技能 {s['skill_id']} v{s['version']}（效用 {s['utility_score']}）")
+            for b in o["bottlenecks"]:
+                print(f"  瓶颈 {b['name']}：{b['status']}，严重度 {b['severity']}")
+        emit(r, human)
+        return
+    if a.action == "rollback":
+        if not a.skill_id or a.version is None:
+            raise LFError("rollback 需要技能 ID 与 --version")
+        emit(human_skill.rollback_skill(data, a.pack, a.skill_id, a.version))
+        return
+    recs = _read_records(a.file)
+    if len(recs) != 1:
+        raise LFError("该操作一次只接收一条 JSON 记录")
+    if a.action == "add-exp":
+        emit(human_skill.add_experience(data, a.pack, recs[0]))
+    elif a.action == "compile":
+        emit(human_skill.compile_skill(data, a.pack, recs[0]))
+    elif a.action == "feedback":
+        if not a.skill_id:
+            raise LFError("feedback 需要技能 ID")
+        emit(human_skill.record_skill_outcome(data, a.pack, a.skill_id, recs[0]))
+
+
+def cmd_notebooklm(a):
+    from . import notebooklm
+    data = Data()
+    if a.action == "status":
+        r = notebooklm.notebooklm_status(data, mode=a.mode)
+        emit(r, lambda o: print(f"NotebookLM [{o['mode']}] 可用={o['available']}：{o['reason']}\n{o['guidance']}"))
+        return
+    if not a.pack:
+        raise LFError("notebooklm export/import 需要指定学科包")
+    if a.action == "export":
+        out_dir = a.out or str(data.p("exports", "notebooklm", a.pack))
+        r = notebooklm.export_notebook_bundle(
+            data, a.pack, out_dir,
+            include_experiences=not a.no_experiences,
+            include_book_toc=not a.no_book_toc,
+            include_error_summary=not a.no_error_summary,
+        )
+        emit(r, lambda o: print(f"已导出 {o['pack']} NotebookLM 离线知识包至 {o['out_dir']}（{len(o['files'])} 份文档 + manifest.json）"))
+        return
+    if a.action == "import":
+        if not a.path:
+            raise LFError("notebooklm import 需要指定导入文件或目录路径")
+        r = notebooklm.import_notebook_insights(data, a.pack, a.path, dry_run=not a.save)
+        def human(o):
+            mode = "预检（未写盘）" if o["dry_run"] else "已导入"
+            print(f"NotebookLM {mode}：接收 {len(o['accepted'])}，重复 {len(o['duplicates'])}，"
+                  f"拒绝 {len(o['rejected'])}，落盘 {len(o['saved_ids'])}")
+        emit(r, human)
+        if not r["ok"]:
+            sys.exit(1)
+
+
 # ---------------------------------------------------------------- 入口
+
+def cmd_selftest(a):
+    from . import selftest
+    try:
+        data = Data()
+    except LFError:
+        data = None
+    r = selftest.run_selftest(data, a.pack, a.seed)
+
+    def human(o):
+        print("算子不变量：" + ("全部通过" if all(o["operators"].values()) else "存在失败"))
+        for k, v in o["operators"].items():
+            if not v:
+                print(f"  ✗ {k}")
+        print(f"盲测防绕过：{'通过' if o['holdout_guard'] else '失败'}")
+        for p, pr in o["packs"].items():
+            print(f"  [{p}] 结构{'✓' if pr['structure'] else '✗'} 种子{pr['n_seed']}题 验算{'✓' if pr['seed_verify'] else '✗'} DAG{'✓' if pr['dag_acyclic'] else '✗'}")
+        print("总体：" + ("通过" if o["all_passed"] else "失败"))
+    emit(r, human)
+    if not r["all_passed"]:
+        sys.exit(1)
+
 
 def build() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="lf", description="LearnForge 学习引擎")
@@ -476,9 +670,11 @@ def build() -> argparse.ArgumentParser:
     s.add_argument("--no-packs", action="store_true", help="只建空仓库")
     s.set_defaults(fn=cmd_init_data)
 
-    s = sub.add_parser("init", help="新建学科包骨架")
+    s = sub.add_parser("init", help="新建学科包骨架（任意知识领域）")
     s.add_argument("pack")
     s.add_argument("--name")
+    s.add_argument("--domain", choices=["general", "exam", "growth"], default="exam",
+                   help="学习领域：general 通用 / exam 备考 / growth 成长")
     s.set_defaults(fn=cmd_init)
 
     s = sub.add_parser("pack", help="查看或修改学科包设置")
@@ -572,11 +768,70 @@ def build() -> argparse.ArgumentParser:
     s.add_argument("-k", type=int, default=5)
     s.set_defaults(fn=cmd_book)
 
-    s = sub.add_parser("holdout", help="盲测卷：add / count / run（锁定，只有这里能碰）")
-    s.add_argument("action", choices=["add", "count", "run"])
-    s.add_argument("pack")
+    s = sub.add_parser("holdout", help="盲测卷：add / count / run / reindex（锁定，只有这里能碰）")
+    s.add_argument("action", choices=["add", "count", "run", "reindex"])
+    s.add_argument("pack", nargs="?")
     s.add_argument("file", nargs="?")
     s.set_defaults(fn=cmd_holdout)
+
+    s = sub.add_parser("ingest", help="批量入库：默认只预检（dry-run），--save 才写盘")
+    s.add_argument("file", nargs="?", help="JSON / JSONL 文件（默认读 stdin）")
+    s.add_argument("--pack")
+    s.add_argument("--source", default="real", choices=["real", "gen", "seed"])
+    s.add_argument("--paper")
+    s.add_argument("--save", action="store_true", help="真正写盘（盲测索引未就绪时 fail-closed 拒绝）")
+    s.add_argument("--allow-near-dup", action="store_true", help="放行词元近似重复（精确/同构/盲碰撞仍拒绝）")
+    s.add_argument("--no-atomic", action="store_true", help="只落盘合法题（默认任一拒绝则整批不写）")
+    s.set_defaults(fn=cmd_ingest)
+
+    s = sub.add_parser("dedup", help="查重：同构指纹 + 词元相似度 + 盲测摘要索引")
+    s.add_argument("file", nargs="?", help="单题 JSON 文件（默认读 stdin）")
+    s.add_argument("--id", help="查库内已有题目")
+    s.add_argument("--threshold", type=float, default=0.82)
+    s.set_defaults(fn=cmd_dedup)
+
+    s = sub.add_parser("blueprint", help="从题库统计考点蓝图（分值权重与题量权重）")
+    s.add_argument("pack")
+    s.add_argument("--include-seed", action="store_true", help="把诊断种子题计入样本")
+    s.add_argument("--write", action="store_true", help="覆盖 packs/<pack>/blueprint.yaml")
+    s.set_defaults(fn=cmd_blueprint)
+
+    s = sub.add_parser("gen", help="按蓝图槽位参数化出题（默认不输出答案）")
+    s.add_argument("pack")
+    s.add_argument("--count", type=int, default=10)
+    s.add_argument("--concepts", help="知识点 ID，逗号分隔")
+    s.add_argument("--types", help="题型，逗号分隔")
+    s.add_argument("--seed", type=int, help="随机种子（同 seed 严格可复现）")
+    s.add_argument("--save", action="store_true", help="生成并入库（source=gen）")
+    s.add_argument("--paper", help="入库时归入的试卷名")
+    s.add_argument("--with-answers", action="store_true", help="输出答案与解析（仅备课用）")
+    s.set_defaults(fn=cmd_gen)
+
+    s = sub.add_parser("skill", help="Human Skill：add-exp / compile / feedback / rollback / plan")
+    s.add_argument("action", choices=["add-exp", "compile", "feedback", "rollback", "plan"])
+    s.add_argument("pack")
+    s.add_argument("skill_id", nargs="?")
+    s.add_argument("--file", help="JSON 记录文件（默认读 stdin）")
+    s.add_argument("--version", type=int, help="rollback 的目标历史版本")
+    s.add_argument("--minutes", type=int, default=60, help="plan 的时间预算")
+    s.set_defaults(fn=cmd_skill)
+
+    s = sub.add_parser("notebooklm", help="Google NotebookLM 可插拔离线适配：export / import / status")
+    s.add_argument("action", choices=["export", "import", "status"])
+    s.add_argument("pack", nargs="?")
+    s.add_argument("path", nargs="?", help="import 的研读摘要文件或目录（.json/.jsonl/.md）")
+    s.add_argument("--out", help="export 的输出目录（默认 <LF_DATA>/exports/notebooklm/<pack>）")
+    s.add_argument("--mode", default="offline", choices=["offline", "cli"], help="status 检测模式")
+    s.add_argument("--save", action="store_true", help="import 时真正写入 experiences.jsonl（默认 dry-run）")
+    s.add_argument("--no-experiences", action="store_true", help="export 不包含前人经验")
+    s.add_argument("--no-book-toc", action="store_true", help="export 不包含教材目录")
+    s.add_argument("--no-error-summary", action="store_true", help="export 不包含脱敏错因摘要")
+    s.set_defaults(fn=cmd_notebooklm)
+
+    s = sub.add_parser("selftest", help="全库 6 科只读形式化性质自检")
+    s.add_argument("--pack", help="只检某学科包")
+    s.add_argument("--seed", type=int, default=0)
+    s.set_defaults(fn=cmd_selftest)
 
     s = sub.add_parser("mcp", help="以 MCP 服务（stdio）运行，给 Claude 桌面版、Claude Code、Codex 等宿主加载")
     s.set_defaults(fn=cmd_mcp)
