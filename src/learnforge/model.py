@@ -82,6 +82,10 @@ def mastery(data: Data) -> dict:
 
 # ---------------------------------------------------------------- 复习建议
 
+TIERS = ("core", "exam_only", "lookup")
+TIER_NAMES = {"core": "核心主干", "exam_only": "应试速通", "lookup": "现查索引"}
+
+
 def _days_to_exam(info: dict):
     ed = info.get("exam_date")
     if not ed:
@@ -100,6 +104,7 @@ def today(data: Data, minutes: int | None = None, pack: str | None = None) -> di
     open_err = data.open_errors()
 
     items = []
+    lookup_cards = []
     exam_info = {}
     for p in packs:
         info = data.pack(p)
@@ -108,6 +113,14 @@ def today(data: Data, minutes: int | None = None, pack: str | None = None) -> di
         urgency = 1.5 if dte is not None and dte <= 14 else 1.2 if dte is not None and dte <= 30 else 1.0
         cmap = data.concept_map(p)
         for c in cmap:
+            tier = c.get("tier", "core")
+            if tier == "lookup":
+                lookup_cards.append({"pack": p, "concept": c["id"], "name": c["name"],
+                                     "chapter": c["chapter_name"], "note": c.get("lookup_note", "")})
+                continue
+            if tier == "exam_only" and dte is not None and dte < 0:
+                continue  # 考试已过，应试速通项自动归档不占日常复习预算
+            tier_mult = 0.25 if (tier == "exam_only" and dte is not None and dte > 21) else 1.0
             st = m[c["id"]]
             reasons = []
             if st["status"] == "unseen":
@@ -115,14 +128,14 @@ def today(data: Data, minutes: int | None = None, pack: str | None = None) -> di
                 if blocked:
                     continue
                 gap = 1.0 if dte is not None and dte <= 14 else 0.5
-                pri = c["weight"] * gap * urgency
+                pri = c["weight"] * gap * urgency * tier_mult
                 kind, cost = "new", 25
-                reasons.append(f"还没学过，考试权重 {c['weight']:.0%}")
+                reasons.append(f"还没学过，权重 {c['weight']:.0%}（{TIER_NAMES[tier]}）")
             else:
                 r_next = fsrs.retrievability((now().date() - date.fromisoformat(st["last_seen"])).days + every,
                                              st["stability_days"])
                 sev = min(sum(CAUSES.get(k, 0.5) * n for k, n in st["open_errors"].items()), 2.0)
-                pri = c["weight"] * ((1 - r_next) + 0.15 * sev + (0.3 if st["status"] == "weak" else 0)) * urgency
+                pri = c["weight"] * ((1 - r_next) + 0.15 * sev + (0.3 if st["status"] == "weak" else 0)) * urgency * tier_mult
                 kind = "fix" if st["open_errors"] else "review"
                 cost = min(10 + 5 * sum(st["open_errors"].values()), 25)
                 reasons.append(f"{every} 天后记忆保持率约 {r_next:.0%}（上次 {st['last_seen']}，"
@@ -132,9 +145,9 @@ def today(data: Data, minutes: int | None = None, pack: str | None = None) -> di
                 if st["open_errors"]:
                     reasons.append("未订正错题：" + "、".join(f"{CAUSE_NAMES.get(k, k)}×{n}"
                                                        for k, n in st["open_errors"].items()))
-                reasons.append(f"考试权重 {c['weight']:.0%}")
+                reasons.append(f"权重 {c['weight']:.0%}（{TIER_NAMES[tier]}）")
             qs = _pick_questions(c["id"], bank, attempted, open_err)
-            items.append({"concept": c["id"], "name": c["name"], "pack": p, "kind": kind,
+            items.append({"concept": c["id"], "name": c["name"], "pack": p, "kind": kind, "tier": tier,
                           "priority": round(pri, 4), "minutes": cost, "reasons": reasons, "questions": qs})
 
     items.sort(key=lambda x: -x["priority"])
@@ -149,11 +162,11 @@ def today(data: Data, minutes: int | None = None, pack: str | None = None) -> di
         dte = exam_info[p]["days_left"]
         if dte is not None and dte <= 14:
             cmap = data.concept_map(p)
-            weak = [c for c in cmap if m[c["id"]]["status"] in ("unseen", "weak")]
+            weak = [c for c in cmap if c.get("tier", "core") != "lookup" and m[c["id"]]["status"] in ("unseen", "weak")]
             gaps += [{"concept": c["id"], "name": c["name"], "status": m[c["id"]]["status"],
                       "weight": round(c["weight"], 3)} for c in sorted(weak, key=lambda c: -c["weight"])[:8]]
     return {"minutes": minutes, "planned_minutes": used, "review_every_days": every, "exams": exam_info,
-            "plan": plan, "drills": drills, "coverage_gaps": gaps}
+            "plan": plan, "drills": drills, "coverage_gaps": gaps, "lookup_cards": lookup_cards}
 
 
 def _pick_questions(cid: str, bank: dict, attempted: set, open_err: dict, k: int = 3) -> list:

@@ -1,0 +1,28 @@
+chapters:
+  - id: german.core
+    name: 必须内化的高频语法与语块骨架
+    concepts:
+      - id: german.article
+        name: 名词性数（der/die/das）与复数绑定
+        tier: core
+        prereq: []
+      - id: german.case
+        name: 四格变化（Nominativ / Akkusativ / Dativ）
+        tier: core
+        prereq: [german.article]
+      - id: german.verb
+        name: 动词第二位（V2）与高频不规则变位
+        tier: core
+        prereq: []
+      - id: german.shadowing
+        name: 真实语速听力与影子跟读输出
+        tier: core
+        prereq: [german.verb]
+  - id: german.lookup
+    name: 现学现卖（冷门语法表索引）
+    concepts:
+      - id: german.genitiv_rare
+        name: 书面二格冷门介词与极低频强变化表
+        tier: lookup
+        prereq: [german.case]
+        lookup_note: "B2 写作前无需死背，日常口语多用 von + Dativ 替代，写作时查表即可。"

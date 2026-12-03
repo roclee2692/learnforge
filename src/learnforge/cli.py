@@ -635,6 +635,55 @@ def cmd_notebooklm(a):
             sys.exit(1)
 
 
+def cmd_gather(a):
+    from . import funnel
+    data = Data()
+    recs = _read_records(a.file)
+    if len(recs) == 1:
+        r = funnel.gather_resource(data, a.pack, recs[0])
+        emit(r, lambda o: print(("已存在重复条目：" + o["existing_id"]) if o["duplicate"]
+                                else f"已宽收集 {o['entry']['id']} [{o['entry']['media_type']}] {o['entry']['title']}"))
+    else:
+        res = [funnel.gather_resource(data, a.pack, rec) for rec in recs]
+        added = sum(1 for x in res if not x["duplicate"])
+        emit({"pack": a.pack, "total": len(res), "added": added, "duplicates": len(res) - added, "items": res},
+             lambda o: print(f"批量宽收集完成：新增 {o['added']} 条，去重跳过 {o['duplicates']} 条"))
+
+
+def cmd_distill(a):
+    from . import funnel
+    data = Data()
+    r = funnel.distill_funnel(data, a.pack, min_evidence=a.min_evidence, promote=a.promote)
+    def human(o):
+        print(f"{o['pack']} 漏斗压缩：收集 {o['total_collected']} → 保留 {o['kept_count']}（核心 {len(o['keep_core'])} + 避坑 {len(o['pitfalls'])}），"
+              f"淘汰噪音 {o['dropped_count']}，降噪率 {o['compression_ratio']:.0%}")
+        if o["multimodal_playlist"]:
+            print("精选多模态资源：")
+            for m in o["multimodal_playlist"]:
+                print(f"  [{m['media_type']}/{m['evidence_level']}] {m['title']} {m['uri']}")
+        if o["pitfalls"]:
+            print("必看避坑教训：")
+            for p in o["pitfalls"]:
+                print(f"  ! {p['title']}：{p['summary']}")
+    emit(r, human)
+
+
+def cmd_import_syllabus(a):
+    from . import funnel
+    data = Data()
+    raw = sys.stdin.read() if a.file == "-" else Path(a.file).read_text(encoding="utf-8")
+    r = funnel.import_syllabus(data, a.pack, raw, name=a.name, domain=a.domain, dry_run=a.dry_run)
+    emit(r, lambda o: print(f"{'预检' if o['dry_run'] else '已建包'} {o['pack']}（{o['name']}）："
+                            f"{o['chapters']} 章，{o['concepts']} 知识点"
+                            f"（核心 {o['tier_counts']['core']} / 应试 {o['tier_counts']['exam_only']} / 现查 {o['tier_counts']['lookup']}）"))
+
+
+def cmd_tier(a):
+    data = Data()
+    r = human_skill.set_concept_tier(data, a.pack, a.concept, a.tier, lookup_note=a.note)
+    emit(r, lambda o: print(f"{o['pack']}/{o['concept']} 分层已更新为 {o['tier_name']}（{o['tier']}）"))
+
+
 # ---------------------------------------------------------------- 入口
 
 def cmd_selftest(a):
@@ -827,6 +876,32 @@ def build() -> argparse.ArgumentParser:
     s.add_argument("--no-book-toc", action="store_true", help="export 不包含教材目录")
     s.add_argument("--no-error-summary", action="store_true", help="export 不包含脱敏错因摘要")
     s.set_defaults(fn=cmd_notebooklm)
+
+    s = sub.add_parser("gather", help="Human Skill 宽收集：录入多模态资料与前人经验（默认 stage=raw）")
+    s.add_argument("pack")
+    s.add_argument("--file", help="JSON / JSONL 文件（默认读 stdin）")
+    s.set_defaults(fn=cmd_gather)
+
+    s = sub.add_parser("distill", help="Human Skill 漏斗压缩：去重聚类、过滤低证据噪音并提取多模态播放列表")
+    s.add_argument("pack")
+    s.add_argument("--min-evidence", default="medium", choices=["high", "medium", "low", "anecdotal"])
+    s.add_argument("--promote", action="store_true", help="把保留的 raw 条目升级标记为 distilled")
+    s.set_defaults(fn=cmd_distill)
+
+    s = sub.add_parser("import-syllabus", help="从 Markdown 大纲一键建任意新学科包（支持 [core|exam_only|lookup] 分层）")
+    s.add_argument("pack")
+    s.add_argument("file", help="Markdown 大纲路径（传 - 从 stdin 读取）")
+    s.add_argument("--name", help="学科显示名称")
+    s.add_argument("--domain", default="general", choices=["general", "exam", "growth"])
+    s.add_argument("--dry-run", action="store_true", help="只预览解析结果不写盘")
+    s.set_defaults(fn=cmd_import_syllabus)
+
+    s = sub.add_parser("tier", help="设置知识点长期价值分层：core / exam_only / lookup")
+    s.add_argument("pack")
+    s.add_argument("concept")
+    s.add_argument("tier", choices=["core", "exam_only", "lookup"])
+    s.add_argument("--note", help="lookup 现查速查备注")
+    s.set_defaults(fn=cmd_tier)
 
     s = sub.add_parser("selftest", help="全库 6 科只读形式化性质自检")
     s.add_argument("--pack", help="只检某学科包")

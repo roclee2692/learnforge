@@ -105,12 +105,13 @@ label.k input.wide{width:240px}
 <body>
 <main>
   <header class="topnav" id="nav" style="display:none">
-    <div class="brand">LearnForge <span class="tag acc">v1.0</span></div>
+    <div class="brand">LearnForge <span class="tag acc">v1.1</span></div>
     <nav class="navtabs">
       <button type="button" data-tab="dashboard">复习面板</button>
       <button type="button" data-tab="blueprint">蓝图与出题</button>
       <button type="button" data-tab="ingest">真题预检</button>
       <button type="button" data-tab="skills">技能与 NotebookLM</button>
+      <button type="button" data-tab="funnel">自由建课与漏斗</button>
       <button type="button" id="themeToggle" title="切换主题（跟随系统 / 深色 / 浅色）">主题：自动</button>
     </nav>
   </header>
@@ -122,7 +123,7 @@ const $app = document.getElementById("app");
 const $nav = document.getElementById("nav");
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt = v => Array.isArray(v) ? v.map(fmt).join("，") : v && typeof v === "object" ? Object.entries(v).map(([k, x]) => `${k} = ${fmt(x)}`).join("；") : v === true ? "是" : v === false ? "否" : String(v);
-const PACK_LABELS = {os:"操作系统", db:"数据库原理", cn:"计算机网络", co:"计算机组成原理", compiler:"编译原理", ds:"数据结构与算法"};
+const PACK_LABELS = {os:"操作系统", db:"数据库原理", cn:"计算机网络", co:"计算机组成原理", compiler:"编译原理", ds:"数据结构与算法", linux:"Linux 工程实战", dip:"数字图像处理与 CV", german:"德语 A1-B1"};
 const packTitle = (p, meta) => (meta && meta[p]?.name) || PACK_LABELS[p] || p;
 
 /* ---------------- 宿主桥：MCP Apps 或本地 HTTP ---------------- */
@@ -211,7 +212,7 @@ function render(data) {
 /* ---------------- 1. 答题与判分 ---------------- */
 const TYPE = {choice:"选择", judge:"判断", fill:"填空", calc:"计算", sql:"SQL", short:"简答", design:"设计", code:"代码"};
 const BOOL_KEYS = {safe:["安全","不安全"], granted:["能","不能"], serializable:["是","否"], lossless:["无损","有损"], error_detected:["检出错误","无错误"]};
-const WIDE_KEYS = ["sequence","keys","cover","decomposition","redo","undo","closure_B","need_0","codeword","fcs","network","broadcast"];
+const WIDE_KEYS = ["sequence","keys","cover","decomposition","redo","undo","closure_B","need_0","codeword","fcs","network","broadcast","cmd","blank"];
 function inputFor(q) {
   const id = q.id || ("tmp-" + Math.random().toString(36).slice(2, 7));
   q._uid = id;
@@ -606,6 +607,124 @@ async function openSkillsView(defaultPack) {
   refreshPlan();
 }
 
+/* ---------------- 6. 自由建课与多模态收集压缩漏斗 ---------------- */
+async function openFunnelView(defaultPack) {
+  setTab("funnel");
+  await loadPacks();
+  const pack = defaultPack || (state.packs.find(x => x.pack === "german")?.pack || state.packs[0]?.pack || "os");
+  const sampleOutline = `# 核心必会主干
+- 英语连读与弱读规律 [core]
+- 高频场景动词词块 [core] (prereq: 英语连读与弱读规律)
+# 应试速通
+- 雅思阅读定位技巧 [exam_only]
+# 现学现卖（建索引不背）
+- 罕见学术词汇表 [lookup] :: 写论文时按学科检索即可，不进日常复习队列`;
+  $app.innerHTML = `<div class="bar"><div><h1>自由建课与多模态收集压缩漏斗</h1><span class="sub">先广泛收集多模态资料 → 漏斗压缩降噪提纯 → 区分核心主干/应试速通/现查索引 → 直接出题与复习</span></div></div>
+    <div class="card">
+      <h2 style="margin-top:0">1. 多模态宽收集 → 一键漏斗压缩（支持视频/播客/音频/Anki/论文/仓库）</h2>
+      <div class="row">
+        <label class="k">学科/领域 <select id="fnPack">${packOptionsHtml(pack)}</select></label>
+        <label class="k">最低证据 <select id="fnMin"><option value="medium" selected>medium（中及以上）</option><option value="high">high（仅高证据）</option><option value="low">low</option></select></label>
+        <button type="button" class="primary" id="fnDistill">运行漏斗压缩</button>
+        <button type="button" id="fnPromote">压缩并晋升为精选（distilled）</button>
+      </div>
+      <div id="fnOut" style="margin-top:8px"><p class="sub">点击「运行漏斗压缩」查看当前学科的精选核心、避坑教训、多模态播放列表与淘汰噪音。</p></div>
+      <details style="margin-top:10px"><summary class="sub">+ 宽收集一条新的多模态资料（video / podcast / audio / anki / repo / paper / text）</summary>
+        <div class="row" style="margin-top:8px">
+          <select id="gMedia"><option value="video">video（视频）</option><option value="podcast">podcast（播客）</option><option value="audio">audio（音频）</option><option value="anki">anki（词卡）</option><option value="repo">repo（开源仓库）</option><option value="paper">paper（论文）</option><option value="interactive">interactive（交互练习）</option><option value="text">text（文章/笔记）</option></select>
+          <select id="gKind"><option value="resource">resource（资料）</option><option value="method">method（方法）</option><option value="pitfall">pitfall（避坑）</option><option value="tip">tip（技巧）</option><option value="insight">insight（洞见）</option></select>
+          <select id="gEv"><option value="high">high</option><option value="medium" selected>medium</option><option value="low">low</option><option value="anecdotal">anecdotal</option></select>
+        </div>
+        <div class="row"><input id="gTitle" placeholder="资料标题（如：Easy German 第 120 期播客）" style="width:100%"></div>
+        <div class="row"><input id="gUri" placeholder="链接或本地路径（如 https://...）" style="width:100%"></div>
+        <textarea id="gSum" placeholder="一句话说明它解决什么问题、怎么用、有没有坑"></textarea>
+        <div class="row"><button type="button" id="gAdd">加入宽收集池（raw）</button><span id="gMsg" class="sub"></span></div>
+      </details>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">2. 任意新学科 3 秒一键导入（支持 [core] / [exam_only] / [lookup] 三档分层）</h2>
+      <div class="row">
+        <label class="k">学科 ID <input id="syId" placeholder="如 english / cv"></label>
+        <label class="k">名称 <input id="syName" placeholder="如 英语听力口语"></label>
+        <label class="k">模式 <select id="syDom"><option value="growth">growth（长期能力）</option><option value="general">general（通用）</option><option value="exam">exam（备考）</option></select></label>
+      </div>
+      <textarea id="syText" class="mono" style="min-height:140px">${esc(sampleOutline)}</textarea>
+      <div class="row">
+        <button type="button" id="syDry">预览分层结构</button>
+        <button type="button" class="primary" id="sySave">一键创建学科包</button>
+        <span id="syMsg" class="sub"></span>
+      </div>
+      <div id="syOut"></div>
+    </div>`;
+
+  const runDistill = async (promote) => {
+    const p = $app.querySelector("#fnPack").value;
+    const minEv = $app.querySelector("#fnMin").value;
+    const out = $app.querySelector("#fnOut");
+    out.innerHTML = `<p class="sub">正在执行漏斗去重与证据筛选……</p>`;
+    try {
+      const r = await callTool("lf_distill", {pack: p, min_evidence: minEv, promote});
+      const mm = (r.multimodal_playlist || []).map(x => `<div class="concept"><span><span class="tag acc">${esc(x.media_type)}</span> <b>${esc(x.title)}</b></span><span class="sub">${x.uri ? `<a href="${esc(x.uri)}" target="_blank" rel="noreferrer">打开资源</a>` : esc(x.source)}</span></div>`).join("");
+      const pf = (r.pitfalls || []).map(x => `<div class="concept"><span><span class="tag bad">避坑</span> <b>${esc(x.title)}</b></span><span class="sub">${esc(x.summary)}</span></div>`).join("");
+      const core = (r.keep_core || []).map(x => `<div class="concept"><span><span class="tag ok">${esc(x.kind)}/${esc(x.evidence_level)}</span> <b>${esc(x.title)}</b></span><span class="sub">${esc(x.summary)}</span></div>`).join("");
+      const drop = (r.dropped_noise || []).map(x => `<div class="concept"><span class="sub">已过滤：${esc(x.title)}</span><span class="sub">${esc(x.reason)}</span></div>`).join("");
+      out.innerHTML = `<div class="metrics">
+          <div class="metric"><b>${r.total_collected}</b><span>宽收集总数</span></div>
+          <div class="metric"><b class="st-ok">${r.kept_count}</b><span>保留精华</span></div>
+          <div class="metric"><b class="st-weak">${r.dropped_count}</b><span>过滤噪音</span></div>
+          <div class="metric"><b>${Math.round(r.compression_ratio * 100)}%</b><span>漏斗降噪率</span></div>
+        </div>
+        ${r.promoted_ids?.length ? `<p class="okmsg">已将 ${r.promoted_ids.length} 条精华从 raw 晋升为 distilled！</p>` : ""}
+        <h3>精选多模态播放列表（${(r.multimodal_playlist || []).length}）</h3>${mm || '<p class="sub">暂无非文本多模态资料</p>'}
+        <h3>必看避坑教训（${(r.pitfalls || []).length}）</h3>${pf || '<p class="sub">暂无避坑条目</p>'}
+        <h3>核心方法与高信噪比资料（${(r.keep_core || []).length}）</h3>${core || '<p class="sub">暂无</p>'}
+        ${drop ? `<details><summary class="sub">查看被过滤的噪音条目（${r.dropped_noise.length}）</summary>${drop}</details>` : ""}`;
+    } catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  };
+
+  $app.querySelector("#fnDistill").onclick = () => runDistill(false);
+  $app.querySelector("#fnPromote").onclick = () => runDistill(true);
+  $app.querySelector("#fnPack").onchange = () => runDistill(false);
+  $app.querySelector("#gAdd").onclick = async () => {
+    const p = $app.querySelector("#fnPack").value;
+    const msg = $app.querySelector("#gMsg");
+    try {
+      const r = await callTool("lf_gather", {pack: p, item: {
+        media_type: $app.querySelector("#gMedia").value,
+        kind: $app.querySelector("#gKind").value,
+        evidence_level: $app.querySelector("#gEv").value,
+        title: $app.querySelector("#gTitle").value.trim(),
+        uri: $app.querySelector("#gUri").value.trim(),
+        summary: $app.querySelector("#gSum").value.trim(),
+      }});
+      msg.className = "okmsg";
+      msg.textContent = r.duplicate ? `已去重跳过（${r.existing_id}）` : `已加入 raw 池：${r.entry.id}`;
+      runDistill(false);
+    } catch (e) { msg.className = "err"; msg.textContent = e.message; }
+  };
+
+  const runSyllabus = async (dryRun) => {
+    const msg = $app.querySelector("#syMsg");
+    const out = $app.querySelector("#syOut");
+    const pid = $app.querySelector("#syId").value.trim();
+    const name = $app.querySelector("#syName").value.trim() || pid;
+    if (!pid) { msg.className = "err"; msg.textContent = "请先填写学科 ID（如 english / cv）"; return; }
+    try {
+      const r = await callTool("lf_import_syllabus", {
+        pack: pid, name, domain: $app.querySelector("#syDom").value,
+        syllabus_text: $app.querySelector("#syText").value, dry_run: dryRun
+      });
+      msg.className = "okmsg";
+      msg.textContent = `${dryRun ? "预览成功" : "学科包已创建"}：${r.chapters} 章 ${r.concepts} 知识点（核心 ${r.tier_counts.core} / 应试 ${r.tier_counts.exam_only} / 现查 ${r.tier_counts.lookup}）`;
+      out.innerHTML = `<div class="out">${esc(r.map_preview.map(ch => `【${ch.name}】\n` + ch.concepts.map(c => `  - [${c.tier}] ${c.name} (${c.id})`).join("\n")).join("\n"))}</div>`;
+      if (!dryRun) await loadPacks();
+    } catch (e) { msg.className = "err"; msg.textContent = e.message; }
+  };
+  $app.querySelector("#syDry").onclick = () => runSyllabus(true);
+  $app.querySelector("#sySave").onclick = () => runSyllabus(false);
+  runDistill(false);
+}
+
 async function go(tool, args) {
   try {
     const d = await callTool(tool, args);
@@ -661,11 +780,12 @@ function initTheme() {
       else if (t === "blueprint") openBlueprintView();
       else if (t === "ingest") openIngestView();
       else if (t === "skills") openSkillsView();
+      else if (t === "funnel") openFunnelView();
     });
   }
   if (IN_HOST) {
     try {
-      const r = await rpc("ui/initialize", {appCapabilities: {}, appInfo: {name: "learnforge", version: "1.0.0"}, protocolVersion: "2026-01-26"});
+      const r = await rpc("ui/initialize", {appCapabilities: {}, appInfo: {name: "learnforge", version: "1.1.0"}, protocolVersion: "2026-01-26"});
       applyContext(r?.hostContext);
       notify("ui/notifications/initialized", {});
     } catch (e) { $app.innerHTML = `<p class="err">没能连上宿主：${esc(e.message)}</p>`; }
@@ -682,6 +802,7 @@ function initTheme() {
     else if (view === "blueprint") openBlueprintView(p.get("pack"));
     else if (view === "ingest") openIngestView();
     else if (view === "skills") openSkillsView(p.get("pack"));
+    else if (view === "funnel") openFunnelView(p.get("pack"));
     else go("lf_dashboard", {});
   }
 })();

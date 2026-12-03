@@ -1312,12 +1312,23 @@ def generate_questions(data: Data, pack: str, *, count: int = 10, concepts: list
         bad = [t for t in types if t not in KNOWN_TYPES]
         if bad:
             raise LFError(f"题型非法：{bad}")
-    tpls = [t for t in TEMPLATES.get(pack, [])
-            if (not concepts or t["concept"] in concepts) and (not types or t["type"] in types)]
+    from . import templates as _tpls
+    pack_tpls = list(TEMPLATES.get(pack, [])) + _tpls.load_pack_templates(data, pack)
+    tpls = [t for t in pack_tpls
+            if (not concepts or t["concept"] in concepts)
+            and (not types or t["type"] in types)
+            and (concepts or cmap.get(t["concept"], {}).get("tier", "core") != "lookup")]
     by_concept: dict = {}
     for t in tpls:
         by_concept.setdefault(t["concept"], []).append(t)
     subset = sorted(set(concepts)) if concepts else sorted(by_concept)
+    if not subset:
+        status, verified, _ = holdout_status(data, pack)
+        return {"pack": pack, "seed": seed, "holdout_verified": verified, "holdout_index_status": status,
+                "generated": [], "skipped": count, "saved_ids": [],
+                "stats": {"target_distribution": {}, "target_slots": {}, "actual_distribution": {},
+                          "allocation_deviation": {"l1_distance": 0.0, "max_abs_deviation": 0.0},
+                          "shortfall_reasons": {pack: {"reason": "no_template", "requested": count, "filled": 0}}}}
     weights = {c: cmap[c]["weight"] for c in subset}
     if sum(weights.values()) <= 0:
         weights = {c: 1.0 for c in subset}

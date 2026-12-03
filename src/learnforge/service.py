@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 
-from . import book, grade as grading, human_skill, model, notebooklm, pipeline, verifiers
+from . import book, funnel, grade as grading, human_skill, model, notebooklm, pipeline, verifiers
 from .store import Data, LFError, append_jsonl, stamp
 
 UI_URI = "ui://learnforge/app.html"
@@ -355,6 +355,32 @@ def notebooklm_status_tool(data: Data, mode: str = "offline") -> dict:
     return {"text": f"NotebookLM [{r['mode']}] 可用={r['available']}：{r['reason']}", "data": r}
 
 
+def gather_tool(data: Data, pack: str, item: dict) -> dict:
+    r = funnel.gather_resource(data, pack, item)
+    txt = f"已去重跳过（已有 {r['existing_id']}）" if r["duplicate"] else f"已收集 {r['entry']['id']} [{r['entry']['media_type']}] {r['entry']['title']}"
+    return {"text": txt, "data": r}
+
+
+def distill_tool(data: Data, pack: str, min_evidence: str = "medium", promote: bool = False) -> dict:
+    r = funnel.distill_funnel(data, pack, min_evidence=min_evidence, promote=promote)
+    txt = (f"{pack} 漏斗压缩：收集 {r['total_collected']} → 保留 {r['kept_count']}（核心 {len(r['keep_core'])} + 避坑 {len(r['pitfalls'])}），"
+           f"精选多模态 {len(r['multimodal_playlist'])} 条，淘汰噪音 {r['dropped_count']} 条（降噪率 {r['compression_ratio']:.0%}）。")
+    return {"text": txt, "data": r}
+
+
+def import_syllabus_tool(data: Data, pack: str, syllabus_text: str, name: str | None = None,
+                         domain: str = "general", dry_run: bool = False) -> dict:
+    r = funnel.import_syllabus(data, pack, syllabus_text, name=name, domain=domain, dry_run=dry_run)
+    txt = (f"{'预检' if dry_run else '已导入'}学科包 {r['pack']}（{r['name']}）：{r['chapters']} 章 {r['concepts']} 知识点"
+           f"（核心 {r['tier_counts']['core']} / 应试 {r['tier_counts']['exam_only']} / 现查 {r['tier_counts']['lookup']}）。")
+    return {"text": txt, "data": r}
+
+
+def set_tier_tool(data: Data, pack: str, concept_id: str, tier: str, lookup_note: str | None = None) -> dict:
+    r = human_skill.set_concept_tier(data, pack, concept_id, tier, lookup_note=lookup_note)
+    return {"text": f"已将 {pack}/{concept_id} 设为 {r['tier_name']}（{tier}）", "data": r}
+
+
 # ---------------------------------------------------------------- 工具清单
 
 S = lambda **p: {"type": "object", "properties": p}  # noqa: E731
@@ -458,6 +484,22 @@ TOOLS = [
     {"name": "lf_notebooklm_status", "fn": notebooklm_status_tool, "visibility": ["model", "app"],
      "description": "检查 Google NotebookLM 适配层状态（offline / cli，离线优先优雅回退）。",
      "schema": S(mode=STR)},
+    {"name": "lf_gather", "fn": gather_tool, "visibility": ["model", "app"],
+     "description": "Human Skill 宽收集：录入多模态资料（video/audio/podcast/anki/repo/paper/text）与前人经验到 raw 池。",
+     "schema": {"type": "object", "required": ["pack", "item"],
+                "properties": {"pack": STR, "item": {"type": "object"}}}},
+    {"name": "lf_distill", "fn": distill_tool, "visibility": ["model", "app"],
+     "description": "Human Skill 漏斗压缩：去重聚类、过滤低证据噪音并产出核心方法、避坑清单与多模态播放列表。",
+     "schema": {"type": "object", "required": ["pack"],
+                "properties": {"pack": STR, "min_evidence": STR, "promote": BOOL}}},
+    {"name": "lf_import_syllabus", "fn": import_syllabus_tool, "visibility": ["model", "app"],
+     "description": "从 Markdown 大纲一键新建或更新任意学科包（自动解析 [core|exam_only|lookup] 价值分层与前置依赖）。",
+     "schema": {"type": "object", "required": ["pack", "syllabus_text"],
+                "properties": {"pack": STR, "syllabus_text": STR, "name": STR, "domain": STR, "dry_run": BOOL}}},
+    {"name": "lf_set_tier", "fn": set_tier_tool, "visibility": ["model", "app"],
+     "description": "设置指定知识点的长期价值分层：core（核心主干）/ exam_only（应试速通）/ lookup（现查索引）。",
+     "schema": {"type": "object", "required": ["pack", "concept_id", "tier"],
+                "properties": {"pack": STR, "concept_id": STR, "tier": STR, "lookup_note": STR}}},
 ]
 
 

@@ -162,9 +162,12 @@ class Data:
         out = []
         for ch in m.get("chapters", []):
             for c in ch.get("concepts", []):
+                tier = c.get("tier", "core")
+                if tier not in ("core", "exam_only", "lookup"):
+                    tier = "core"
                 out.append({"id": c["id"], "name": c["name"], "chapter": ch["id"], "chapter_name": ch["name"],
                             "prereq": c.get("prereq", []), "weight": weights.get(c["id"], 0.0),
-                            "pack": pack})
+                            "tier": tier, "lookup_note": c.get("lookup_note", ""), "pack": pack})
         total = sum(c["weight"] for c in out)
         for c in out:
             c["weight"] = c["weight"] / total if total else 1 / max(len(out), 1)

@@ -18,6 +18,8 @@ from .store import Data, LFError, append_jsonl, read_jsonl, stamp
 KINDS = {"resource", "method", "tip", "pitfall", "insight"}
 EVIDENCE_LEVELS = {"high", "medium", "low", "anecdotal"}
 EVIDENCE_RANK = {"high": 3, "medium": 2, "low": 1, "anecdotal": 0}
+MEDIA_TYPES = {"text", "video", "audio", "podcast", "anki", "repo", "paper", "interactive", "slides"}
+STAGES = {"raw", "distilled", "verified", "archived"}
 UTILITY_WEIGHTS = {"accuracy": 0.4, "retention": 0.2, "transfer": 0.2, "efficiency": 0.2}
 RECENT_OUTCOMES = 5
 
@@ -57,7 +59,21 @@ def add_experience(data: Data, pack: str, entry: dict) -> dict:
     unknown = [c for c in concepts if c not in known]
     if unknown:
         raise LFError(f"知识点不在能力地图里：{unknown}")
+    media_type = entry.get("media_type", "text")
+    if media_type not in MEDIA_TYPES:
+        raise LFError(f"media_type 只能是 {sorted(MEDIA_TYPES)}，收到 {media_type!r}")
+    stage = entry.get("stage", "distilled")
+    if stage not in STAGES:
+        raise LFError(f"stage 只能是 {sorted(STAGES)}，收到 {stage!r}")
+    tags = entry.get("tags", [])
+    if not isinstance(tags, list):
+        raise LFError("tags 必须是字符串列表")
     rec = dict(entry)
+    rec["media_type"] = media_type
+    rec["stage"] = stage
+    rec["tags"] = [str(t).strip() for t in tags if str(t).strip()]
+    if "uri" in rec and rec["uri"] is not None:
+        rec["uri"] = str(rec["uri"]).strip()
     existing = experiences(data, pack)
     nums = [int(e["id"][4:]) for e in existing if str(e.get("id", "")).startswith("exp-")
             and e["id"][4:].isdigit()]
@@ -65,6 +81,32 @@ def add_experience(data: Data, pack: str, entry: dict) -> dict:
     rec["created"] = stamp()
     append_jsonl(_exp_path(data, pack), rec)
     return rec
+
+
+def set_concept_tier(data: Data, pack: str, concept_id: str, tier: str, *, lookup_note: str | None = None) -> dict:
+    """设置知识点的长期价值分层：core（核心主干）/ exam_only（应试速通）/ lookup（现查索引）。"""
+    _pack_dir(data, pack)
+    if tier not in model.TIERS:
+        raise LFError(f"tier 只能是 {list(model.TIERS)}，收到 {tier!r}")
+    from . import yamlcompat as yaml
+    mp = data.p("packs", pack, "map.yaml")
+    doc = yaml.safe_load(mp.read_text(encoding="utf-8")) or {}
+    found = None
+    for ch in doc.get("chapters", []):
+        for c in ch.get("concepts", []):
+            if c.get("id") == concept_id:
+                c["tier"] = tier
+                if lookup_note is not None:
+                    c["lookup_note"] = lookup_note
+                found = c
+                break
+        if found:
+            break
+    if not found:
+        raise LFError(f"{pack} 能力地图里没有知识点 {concept_id}")
+    mp.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return {"pack": pack, "concept": concept_id, "tier": tier, "tier_name": model.TIER_NAMES[tier],
+            "lookup_note": found.get("lookup_note", "")}
 
 
 # ---------------------------------------------------------------- 技能卡封装与版本
@@ -260,33 +302,38 @@ def build_study_plan(data: Data, pack: str, *, minutes: int = 60) -> dict:
     def mastered(cid: str) -> bool:
         return m.get(cid, {}).get("status") in ("ok", "solid")
 
-    # 复习任务：已学知识点按 权重×(1-R) + 错因严重度 排序
+    # 复习任务：已学知识点（排除 lookup 现查索引）按 权重×(1-R) + 错因严重度 排序
+    lookup_cards = [
+        {"concept": c["id"], "name": c["name"], "chapter": c["chapter_name"], "note": c.get("lookup_note", "")}
+        for c in cmap if c.get("tier") == "lookup"
+    ]
     review = []
     for cid in order:
         st = m.get(cid, {})
-        if st.get("status") == "unseen" or cid not in by_id:
+        if st.get("status") == "unseen" or cid not in by_id or by_id[cid].get("tier") == "lookup":
             continue
         r = st.get("r_now", 1.0)
         pri = by_id[cid]["weight"] * (1 - r) + 0.15 * sev(cid) + (0.3 if st["status"] == "weak" else 0)
         cost = min(10 + 5 * sum(st.get("open_errors", {}).values()), 25)
-        review.append({"concept": cid, "name": by_id[cid]["name"], "kind": "fix" if st.get("open_errors") else "review",
+        review.append({"concept": cid, "name": by_id[cid]["name"], "tier": by_id[cid].get("tier", "core"),
+                       "kind": "fix" if st.get("open_errors") else "review",
                        "r_now": r, "priority": round(pri, 4), "minutes": cost,
                        "reason": f"记忆保持率 {r:.0%}，状态 {model.STATUS_NAMES[st['status']]}"
                                  + (f"，未订正错因严重度 {sev(cid):.2f}" if st.get("open_errors") else "")})
     review.sort(key=lambda x: (-x["priority"], x["concept"]))
 
-    # 新学任务：按拓扑序；前置未掌握时先安排前置（拓扑序天然保证前置在前）
+    # 新学任务：按拓扑序（排除 lookup 现查索引）；前置未掌握时先安排前置
     actions = []
     for cid in order:
         st = m.get(cid, {})
-        if st.get("status") != "unseen" or cid not in by_id:
+        if st.get("status") != "unseen" or cid not in by_id or by_id[cid].get("tier") == "lookup":
             continue
         blocked = [p for p in by_id[cid]["prereq"] if p in by_id and not mastered(p)]
-        actions.append({"concept": cid, "name": by_id[cid]["name"], "kind": "learn",
-                        "minutes": 25, "prereq_first": blocked,
+        actions.append({"concept": cid, "name": by_id[cid]["name"], "tier": by_id[cid].get("tier", "core"),
+                        "kind": "learn", "minutes": 25, "prereq_first": blocked,
                         "priority": round(by_id[cid]["weight"] * (0.5 if blocked else 1.0), 4),
                         "reason": ("前置未掌握，先补前置：" + ", ".join(blocked)) if blocked
-                                  else f"未学，考试权重 {by_id[cid]['weight']:.0%}"})
+                                  else f"未学，权重 {by_id[cid]['weight']:.0%}（{model.TIER_NAMES.get(by_id[cid].get('tier', 'core'), '核心主干')}）"})
 
     # 预算内贪心：先按优先级排复习/订正，再按拓扑序补新学（前置未掌握且不排在前面时跳过）
     plan_review, plan_actions, used = [], [], 0
@@ -336,4 +383,5 @@ def build_study_plan(data: Data, pack: str, *, minutes: int = 60) -> dict:
                    for cid in sorted(weak, key=lambda c: (-sev(c), c)) if m.get(cid, {}).get("status") != "unseen"]
     return {"pack": pack, "minutes": minutes, "planned_minutes": used,
             "prior_experiences": prior, "bottlenecks": bottlenecks,
-            "recommended_skills": recommended, "review_tasks": effective_review, "next_actions": plan_actions}
+            "recommended_skills": recommended, "review_tasks": effective_review,
+            "next_actions": plan_actions, "lookup_cards": lookup_cards}

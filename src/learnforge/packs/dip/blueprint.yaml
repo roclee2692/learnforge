@@ -1,0 +1,11 @@
+source: estimate
+weights:
+  dip.conv: 35
+  dip.edge: 30
+  dip.freq: 20
+  dip.hist: 15
+  dip.opencv_api: 0
+types:
+  calc: 0.5
+  choice: 0.35
+  short: 0.15
