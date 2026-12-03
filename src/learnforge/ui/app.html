@@ -1,33 +1,52 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LearnForge · 个人终身学习与技能演进引擎</title>
 <style>
 :root{
-  color-scheme:light;
-  --bg:var(--color-background-primary,#ffffff);
-  --bg2:var(--color-background-secondary,#f8f9fa);
-  --tx:var(--color-text-primary,#1f1e1c);
-  --tx2:var(--color-text-secondary,#5c5b57);
-  --tx3:var(--color-text-tertiary,#8b8984);
-  --bd:var(--color-border-primary,rgba(0,0,0,.12));
-  --bd2:var(--color-border-secondary,rgba(0,0,0,.22));
-  --ok:var(--color-text-success,#236b17);--okbg:var(--color-background-success,#eaf5e3);
-  --bad:var(--color-text-danger,#a32d2d);--badbg:var(--color-background-danger,#fcebeb);
-  --acc:var(--color-text-info,#185fa5);--accbg:var(--color-background-info,#e6f1fb);
-  --warn:var(--color-text-warning,#854f0b);--warnbg:var(--color-background-warning,#faeeda);
+  color-scheme:light dark;
+  --bg:var(--color-background-primary,light-dark(#ffffff,#1c1c1a));
+  --bg2:var(--color-background-secondary,light-dark(#f6f5f1,#262624));
+  --tx:var(--color-text-primary,light-dark(#1f1e1c,#f1efe8));
+  --tx2:var(--color-text-secondary,light-dark(#5c5b57,#b4b2a9));
+  --tx3:var(--color-text-tertiary,light-dark(#8b8984,#888780));
+  --bd:var(--color-border-primary,light-dark(rgba(0,0,0,.12),rgba(255,255,255,.14)));
+  --bd2:var(--color-border-secondary,light-dark(rgba(0,0,0,.22),rgba(255,255,255,.26)));
+  --ok:var(--color-text-success,light-dark(#236b17,#97c459));--okbg:var(--color-background-success,light-dark(#eaf5e3,#243d14));
+  --bad:var(--color-text-danger,light-dark(#a32d2d,#f09595));--badbg:var(--color-background-danger,light-dark(#fcebeb,#4a1919));
+  --acc:var(--color-text-info,light-dark(#185fa5,#85b7eb));--accbg:var(--color-background-info,light-dark(#e6f1fb,#103763));
+  --warn:var(--color-text-warning,light-dark(#854f0b,#fac775));--warnbg:var(--color-background-warning,light-dark(#faeeda,#543308));
   --r:var(--border-radius-md,8px);
   --font:var(--font-sans,-apple-system,"PingFang SC","Helvetica Neue",sans-serif);
   --mono:var(--font-mono,ui-monospace,Menlo,monospace);
 }
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme=light]){
+    color-scheme:dark;
+    --bg:var(--color-background-primary,#1c1c1a);--bg2:var(--color-background-secondary,#262624);
+    --tx:var(--color-text-primary,#f1efe8);--tx2:var(--color-text-secondary,#b4b2a9);--tx3:var(--color-text-tertiary,#888780);
+    --bd:var(--color-border-primary,rgba(255,255,255,.14));--bd2:var(--color-border-secondary,rgba(255,255,255,.26));
+    --ok:var(--color-text-success,#97c459);--okbg:var(--color-background-success,#243d14);
+    --bad:var(--color-text-danger,#f09595);--badbg:var(--color-background-danger,#4a1919);
+    --acc:var(--color-text-info,#85b7eb);--accbg:var(--color-background-info,#103763);
+    --warn:var(--color-text-warning,#fac775);--warnbg:var(--color-background-warning,#543308);
+  }
+}
+:root[data-theme=light]{
+  color-scheme:light;
+  --bg:#ffffff;--bg2:#f6f5f1;--tx:#1f1e1c;--tx2:#5c5b57;--tx3:#8b8984;
+  --bd:rgba(0,0,0,.12);--bd2:rgba(0,0,0,.22);
+  --ok:#236b17;--okbg:#eaf5e3;--bad:#a32d2d;--badbg:#fcebeb;
+  --acc:#185fa5;--accbg:#e6f1fb;--warn:#854f0b;--warnbg:#faeeda;
+}
 :root[data-theme=dark]{
   color-scheme:dark;
-  --bg:#262624;--bg2:#1f1e1c;--tx:#f1efe8;--tx2:#b4b2a9;--tx3:#888780;
+  --bg:#1c1c1a;--bg2:#262624;--tx:#f1efe8;--tx2:#b4b2a9;--tx3:#888780;
   --bd:rgba(255,255,255,.14);--bd2:rgba(255,255,255,.26);
-  --ok:#97c459;--okbg:#27500a;--bad:#f09595;--badbg:#501313;
-  --acc:#85b7eb;--accbg:#0c447c;--warn:#fac775;--warnbg:#633806;
+  --ok:#97c459;--okbg:#243d14;--bad:#f09595;--badbg:#4a1919;
+  --acc:#85b7eb;--accbg:#103763;--warn:#fac775;--warnbg:#543308;
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.65 var(--font)}
@@ -92,6 +111,7 @@ label.k input.wide{width:240px}
       <button type="button" data-tab="blueprint">蓝图与出题</button>
       <button type="button" data-tab="ingest">真题预检</button>
       <button type="button" data-tab="skills">技能与 NotebookLM</button>
+      <button type="button" id="themeToggle" title="切换主题（跟随系统 / 深色 / 浅色）">主题：自动</button>
     </nav>
   </header>
   <div id="app"><p class="sub">正在加载……</p></div>
@@ -599,8 +619,40 @@ async function go(tool, args) {
 function showErr(m) { const e = $app.querySelector("#err"); if (e) e.textContent = m; }
 function clearErr() { showErr(""); }
 
+/* ---------------- 主题适配（自动跟随系统/宿主 + 手动切换持久化） ---------------- */
+const THEME_MODES = ["auto", "dark", "light"];
+const THEME_LABELS = {auto: "主题：自动", dark: "主题：深色", light: "主题：浅色"};
+function applyThemeMode(mode, persist = false) {
+  const m = THEME_MODES.includes(mode) ? mode : "auto";
+  if (m === "auto") {
+    delete document.documentElement.dataset.theme;
+    document.documentElement.style.colorScheme = "light dark";
+  } else {
+    document.documentElement.dataset.theme = m;
+    document.documentElement.style.colorScheme = m;
+  }
+  const btn = document.getElementById("themeToggle");
+  if (btn) btn.textContent = THEME_LABELS[m];
+  if (persist) { try { localStorage.setItem("lf_theme", m); } catch (_) {} }
+}
+function initTheme() {
+  const qp = new URLSearchParams(location.search).get("theme");
+  let saved = "auto";
+  try { saved = localStorage.getItem("lf_theme") || "auto"; } catch (_) {}
+  applyThemeMode(qp || saved, false);
+  const btn = document.getElementById("themeToggle");
+  if (btn) {
+    btn.onclick = () => {
+      const cur = document.documentElement.dataset.theme || "auto";
+      const next = THEME_MODES[(THEME_MODES.indexOf(cur) + 1) % THEME_MODES.length];
+      applyThemeMode(next, true);
+    };
+  }
+}
+
 /* ---------------- 启动 ---------------- */
 (async () => {
+  initTheme();
   if (!IN_HOST) {
     $nav.style.display = "flex";
     $nav.querySelectorAll("button[data-tab]").forEach(b => b.onclick = () => {

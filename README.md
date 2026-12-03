@@ -2,7 +2,7 @@
 
 一个**本地优先、数据与宿主分离、结合 Human Skill Engine 的个人终身学习与技能演进引擎**（Python >= 3.11，核心运行依赖仅 `pyyaml>=6`，无 PyYAML 时自动切换纯标准库回退解析器）。
 
-同一核心引擎同时驱动 **CLI（`lf`）**、**MCP 服务（`lf mcp`）** 与 **本地纯白网页（`lf serve`）**，所有学习数据以普通 YAML / JSONL / Markdown 文件保存在本地，不绑定任何模型或平台。
+同一核心引擎同时驱动 **CLI（`lf`）**、**MCP 服务（`lf mcp`）** 与 **本地网页（`lf serve`）**，所有学习数据以普通 YAML / JSONL / Markdown 文件保存在本地，不绑定任何模型或平台。
 
 ## 核心能力
 
@@ -23,7 +23,7 @@
    - `lf notebooklm status [--mode offline|cli]`：离线优先，外部 CLI 不可用时优雅回退。
 5. **CLI / MCP / Web 三端状态闭环与强安全隔离**
    - 盲测卷 `holdout/` 仅限 `lf holdout` 授权命令访问；非授权路径通过单向哈希索引防撞，零打开盲测原文；索引缺失/损坏/过期时写盘 fail-closed。
-   - 本地网页默认纯白 `#FFFFFF` 背景，内置「复习面板」「蓝图与出题」「真题预检」「技能与 NotebookLM」四个联动界面；无 API Key 时自动生成可复制提示词，严禁从配置文件读取明文 `api_key`。
+   - 本地网页支持**明暗主题自适应**（默认跟随系统/MCP 宿主深浅色，顶栏一键切换自动/深色/浅色并记忆），内置「复习面板」「蓝图与出题」「真题预检」「技能与 NotebookLM」四个联动界面；无 API Key 时自动生成可复制提示词，严禁从配置文件读取明文 `api_key`。
 
 ## 快速开始
 
@@ -45,7 +45,7 @@ LF_DATA=./my-learnforge-data lf gen cn --count 5 --seed 42
 LF_DATA=./my-learnforge-data lf skill plan os --minutes 60
 LF_DATA=./my-learnforge-data lf notebooklm export os
 
-# 6. 启动本地纯白网页端
+# 6. 启动本地网页端（支持深/浅色自动适配与一键切换）
 LF_DATA=./my-learnforge-data lf serve --port 8765
 ```
 

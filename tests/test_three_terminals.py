@@ -100,8 +100,9 @@ class ThreeTerminalsTests(unittest.TestCase):
             try:
                 st, html = _http_req(f"http://127.0.0.1:{port}/")
                 self.assertEqual(st, 200)
-                self.assertIn("--bg:var(--color-background-primary,#ffffff)", html)
-                self.assertIn('data-theme="light"', html)
+                self.assertIn("prefers-color-scheme: dark", html)
+                self.assertIn(":root[data-theme=dark]", html)
+                self.assertIn('id="themeToggle"', html)
                 self.assertIn("蓝图与出题", html)
                 self.assertIn("技能与 NotebookLM", html)
 
