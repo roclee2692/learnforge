@@ -11,7 +11,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-import yaml
+from . import yamlcompat as yaml
 
 CONFIG = Path.home() / ".config" / "learnforge" / "config.yaml"
 MARKER = "learnforge.yaml"
@@ -43,8 +43,32 @@ def register(root: Path) -> None:
     CONFIG.write_text(yaml.safe_dump({"data": str(root)}, allow_unicode=True), encoding="utf-8")
 
 
-def _guard(path: Path, allow_holdout: bool = False) -> Path:
-    if not allow_holdout and "holdout" in path.parts:
+def _guard(path: Path, allow_holdout: bool = False, root: Path | None = None) -> Path:
+    """盲测路径守卫。
+
+    - 先把路径解析成真实路径（消掉 .. 与符号链接），再判断，符号链接指向 holdout/ 也拦得住；
+    - 只看相对数据仓库根的部分：仓库的上级目录恰好叫 holdout 时不误拦合法路径；
+    - 找不到仓库根或在仓库之外时，保守拦截任何含 holdout 分量的路径。
+    """
+    if allow_holdout:
+        return path
+    rp = Path(os.path.realpath(str(path)))
+    base = Path(os.path.realpath(str(root))) if root is not None else None
+    if base is None:
+        for p in [rp, *rp.parents]:
+            if (p / MARKER).is_file():
+                base = p
+                break
+    if base is not None:
+        try:
+            rel = rp.relative_to(base)
+        except ValueError:
+            rel = None
+        if rel is not None:
+            if "holdout" in rel.parts:
+                raise LFError("盲测卷已锁定：只有 lf holdout 命令可以读写 holdout/")
+            return path
+    if "holdout" in rp.parts:
         raise LFError("盲测卷已锁定：只有 lf holdout 命令可以读写 holdout/")
     return path
 
@@ -109,7 +133,7 @@ class Data:
 
     # 路径
     def p(self, *parts) -> Path:
-        return _guard(self.root.joinpath(*parts))
+        return _guard(self.root.joinpath(*parts), root=self.root)
 
     @property
     def attempts_path(self):
@@ -193,6 +217,13 @@ class Data:
         q.setdefault("source", source)
         q.setdefault("created", now().strftime("%Y-%m-%d"))
         q.pop("_file", None)
+        # 红线：含 verify 或 SQL 的题，落盘前必须先通过确定性验算；验算失败拒绝入库，不留脏记录。
+        from . import grade as grading
+        probe = dict(q)
+        probe.setdefault("pack", pack)
+        v = grading.verify(self, probe)
+        if v["ok"] is False:
+            raise LFError(f"{q['id']} 验算未通过，拒绝入库：{v['reason']}")
         append_jsonl(self.p("bank", f"{pack}.{source}.jsonl"), q)
         return q
 

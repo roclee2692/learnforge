@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import inspect
 
-from . import db_algos, db_sql, os_algos
+from . import cn_algos, co_algos, compiler_algos, db_algos, db_sql, ds_algos, os_algos
 
-REGISTRY: dict = {**os_algos.REGISTRY, **db_algos.REGISTRY, **db_sql.REGISTRY}
+REGISTRY: dict = {**os_algos.REGISTRY, **db_algos.REGISTRY, **db_sql.REGISTRY,
+                  **cn_algos.REGISTRY, **co_algos.REGISTRY, **compiler_algos.REGISTRY,
+                  **ds_algos.REGISTRY}
 
 
 def get(name: str):

@@ -1,0 +1,24 @@
+# 考点权重（相对值，引擎自动归一化）。按国内计组期末常见分布估。
+source: estimate
+weights:
+  co.data.repr: 3
+  co.data.fixed: 4
+  co.data.float: 9
+  co.data.check: 7
+  co.alu.booth: 8
+  co.alu.adder: 3
+  co.mem.hier: 2
+  co.mem.cache: 9
+  co.mem.main: 7
+  co.mem.virtual: 4
+  co.cpu.isa: 4
+  co.cpu.pipeline: 9
+  co.cpu.control: 4
+  co.io.bus: 3
+  co.io.system: 4
+types:
+  choice: 16
+  judge: 4
+  fill: 10
+  calc: 50
+  short: 20

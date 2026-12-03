@@ -197,8 +197,8 @@ def stats(data: Data, pack: str | None = None) -> dict:
                 prob = smoothed * (0.5 + 0.5 * st["r_now"])
             predicted += c["weight"] * prob
         statuses = Counter(m[c["id"]]["status"] for c in cmap)
-        causes = Counter(e["cause"] for e in all_err if e.get("event") != "fix"
-                         and str(e.get("q", "")).startswith(p + "-"))
+        causes = Counter(e["cause"] for e in all_err if e.get("event") != "fix" and e.get("fixed") is not True
+                         and e.get("cause") and str(e.get("q", "")).startswith(p + "-"))
         out[p] = {"concepts": len(cmap), "status_count": dict(statuses), "chapters": chapters,
                   "error_causes": dict(causes), "predicted_score": round(predicted * 100, 1)}
     return out

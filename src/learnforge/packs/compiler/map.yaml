@@ -1,0 +1,39 @@
+# 能力地图：章节 → 知识点 → 前置依赖
+chapters:
+  - id: compiler.intro
+    name: 引论
+    concepts:
+      - {id: compiler.intro.phases, name: 编译阶段与前后端}
+  - id: compiler.lex
+    name: 词法分析
+    concepts:
+      - {id: compiler.lex.regex, name: 正则表达式与 Thompson NFA, prereq: [compiler.intro.phases]}
+      - {id: compiler.lex.dfa, name: 子集构造与 DFA 最小化, prereq: [compiler.lex.regex]}
+  - id: compiler.parse
+    name: 语法分析
+    concepts:
+      - {id: compiler.parse.cfg, name: 文法、推导与二义性, prereq: [compiler.intro.phases]}
+      - {id: compiler.parse.first, name: FIRST/FOLLOW/SELECT 与左递归消除, prereq: [compiler.parse.cfg]}
+      - {id: compiler.parse.ll1, name: LL(1) 预测分析, prereq: [compiler.parse.first]}
+      - {id: compiler.parse.lr, name: LR(0)/SLR(1) 分析, prereq: [compiler.parse.first]}
+  - id: compiler.sem
+    name: 语义分析
+    concepts:
+      - {id: compiler.sem.attr, name: 属性文法与语法制导翻译, prereq: [compiler.parse.cfg]}
+  - id: compiler.ir
+    name: 中间代码
+    concepts:
+      - {id: compiler.ir.tac, name: 三地址码与基本块 DAG, prereq: [compiler.sem.attr]}
+  - id: compiler.opt
+    name: 代码优化
+    concepts:
+      - {id: compiler.opt.local, name: 局部优化与公共子表达式消除, prereq: [compiler.ir.tac]}
+      - {id: compiler.opt.dataflow, name: 数据流分析（活跃变量不动点）, prereq: [compiler.ir.tac]}
+  - id: compiler.reg
+    name: 寄存器分配
+    concepts:
+      - {id: compiler.reg.alloc, name: 干涉图与图着色分配, prereq: [compiler.opt.dataflow]}
+  - id: compiler.codegen
+    name: 目标代码生成
+    concepts:
+      - {id: compiler.codegen.target, name: 目标代码与指令选择, prereq: [compiler.reg.alloc]}
