@@ -1,0 +1,6 @@
+name: 数字图像处理与 CV 核心
+domain: exam
+mode: exam
+exam_date: null
+textbook: "Gonzalez《数字图像处理》第四版 + CS231n"
+scope: "空间/频域直觉、卷积梯度与几何成像为 core；手算大表为 exam_only；OpenCV API 放 lookup"

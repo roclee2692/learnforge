@@ -1,0 +1,5 @@
+name: 计算机组成原理
+mode: exam            # exam：以盲测分为验收；growth：以项目和面试为验收
+exam_date: null
+textbook: 唐朔飞《计算机组成原理》第2版 / 白中英《计算机组成原理》（假设，待确认；换教材后按目录改 map.yaml）
+scope: null

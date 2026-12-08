@@ -1,0 +1,29 @@
+# 考点权重（相对值，引擎会自动归一化）。
+# 按国内计算机网络期末常见分布估：计算大题集中在子网划分、CRC、滑动窗口、路由、拥塞控制。
+# 拿到往年真题后用 lf blueprint cn --write 重新统计并覆盖这里。
+source: estimate
+weights:
+  cn.intro.model: 2
+  cn.intro.perf: 3
+  cn.phy.encoding: 2
+  cn.phy.channel: 3
+  cn.dl.framing: 2
+  cn.dl.crc: 8
+  cn.dl.window: 8
+  cn.dl.mac: 5
+  cn.net.ip: 4
+  cn.net.subnet: 10
+  cn.net.route: 10
+  cn.net.protocols: 4
+  cn.tp.udp: 2
+  cn.tp.tcp_conn: 5
+  cn.tp.tcp_reliable: 6
+  cn.tp.congestion: 10
+  cn.app.dns: 3
+  cn.app.http: 3
+types:   # 估计的题型分值分布（满分 100）
+  choice: 16
+  judge: 4
+  fill: 10
+  calc: 50
+  short: 20

@@ -1,0 +1,22 @@
+# 考点权重（相对值，引擎自动归一化）。按国内编译原理期末常见分布估。
+source: estimate
+weights:
+  compiler.intro.phases: 2
+  compiler.lex.regex: 6
+  compiler.lex.dfa: 7
+  compiler.parse.cfg: 4
+  compiler.parse.first: 8
+  compiler.parse.ll1: 8
+  compiler.parse.lr: 9
+  compiler.sem.attr: 5
+  compiler.ir.tac: 6
+  compiler.opt.local: 6
+  compiler.opt.dataflow: 7
+  compiler.reg.alloc: 6
+  compiler.codegen.target: 3
+types:
+  choice: 16
+  judge: 4
+  fill: 10
+  calc: 50
+  short: 20

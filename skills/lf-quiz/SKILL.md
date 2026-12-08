@@ -11,10 +11,11 @@ description: LearnForge 出题、判分、记错因。用户说“出题”“�
 
 宿主加载了 `learnforge` MCP 服务（工具名以 `lf_` 开头）时，优先用工具，不用命令行：
 
-- 出题：`lf_quiz`（诊断卷或某知识点）或 `lf_practice`（按今日建议）。支持界面的宿主（Claude 桌面版、claude.ai、ChatGPT）会直接显示题卡，用户在卡片里作答、交卷，**判分和记账已经在服务端完成**，你不用再把题目抄进聊天，也不要把答案说出来。出题后照实说题数和总分（工具返回的文字里有总分，不要自己加）；如果用户说看不到题卡，告诉用户可以换用 Opus 模型再出一次，或者打开网页版 http://127.0.0.1:8765/?view=quiz&pack=os 。
-- 卡片里点“讲讲这题 / 请 AI 批改”会以用户消息发给你：先调 `lf_explain_context` 拿题目、用户作答和验算过程，再讲。主观题批改完调 `lf_grade_subjective` 记分。
-- 纯文字宿主（Claude Code、Codex 命令行）看不到卡片：把 `lf_quiz` 返回的题目逐题给用户，收齐后用 `lf_submit` 提交。
-- 错因：`lf_tag_error`；提示：`lf_hint`；验算：`lf_calc`。
+- 出题：`lf_quiz`（诊断卷或某知识点）、`lf_practice`（按今日建议）或 `lf_gen`（按蓝图参数化生成可验算新题，答案绝不提前下发）。支持界面的宿主会直接显示题卡，用户在卡片里作答、交卷，**判分和记账已经在服务端完成**，你不用再把题目抄进聊天，也不要把答案说出来。
+- 真题预检与蓝图：`lf_ingest`（默认 `dry_run=True`）、`lf_dedup`、`lf_blueprint`。
+- 卡片里点“讲讲这题 / 请 AI 批改”会以用户消息发给你：先调 `lf_explain_context` 拿题目、用户作答和验算过程，再讲。主观题批改完调 `lf_grade_subjective` 记分（满分自动关闭未订正错题）。
+- 纯文字宿主（Claude Code、Codex 命令行）看不到卡片：把 `lf_quiz` / `lf_gen` 返回的题目逐题给用户，收齐后用 `lf_submit` 提交。
+- 错因：`lf_tag_error`；提示：`lf_hint`；验算：`lf_calc`（覆盖 OS/DB/CN/CO/Compiler/DS 共 66 个确定性算子）。
 
 没有这些工具时，按下面的命令行流程做。
 
@@ -78,3 +79,10 @@ echo '<一行 JSON>' | lf q add
 ## 做完一组题后
 
 用两三句话告诉用户：做了几题、对了几题、暴露出的错因是什么、下一步建议（来自 `lf today`）。诊断卷做完跑 `lf stats --pack <os|db>`，把各章掌握情况给用户看。
+
+## v2.0 增量：会话账本、语块卡与沙箱
+
+- **一次提交多题**：优先 `lf_log_session` / `lf log-session`，一次传入 `answers`，支持 `idempotency_key`、`skill_id`、`rubric_scores`、`seconds`、`confidence` 与固定错因词表；重复提交同 key 不会重复落账。主观题必须显式给 `score`（0~1）或 `correct`。
+- **语言语块卡**：`lf_chunk_review` 取 FSRS 到期卡，`lf_chunk_grade` 评分 1~4；语境挖空题由 `lang.check_cloze` 确定性判分（德语变音/冠词+复数、英语同义改写）。
+- **实操代码**：`lf_sandbox_verify`（kind=python/shell）运行受限代码或结构化管道；返回 `correct`、`blocked_reason`、逐用例结果。**不要**声称执行了沙箱外命令。
+- 判分与错因仍只走引擎；答案在交卷前绝不下发，绝不读 `holdout/`。

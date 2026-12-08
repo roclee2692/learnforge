@@ -1,0 +1,11 @@
+source: estimate
+weights:
+  german.article: 30
+  german.case: 35
+  german.verb: 25
+  german.shadowing: 10
+  german.genitiv_rare: 0
+types:
+  calc: 0.6
+  choice: 0.25
+  short: 0.15

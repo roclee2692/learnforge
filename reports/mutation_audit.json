@@ -1,0 +1,769 @@
+{
+  "schema_version": 1,
+  "label": "final",
+  "generated_at": "2026-12-07T18:09:56Z",
+  "python": "3.12.11",
+  "total_mutants": 60,
+  "killed": 60,
+  "survived": 0,
+  "kill_rate": 1.0,
+  "duration_s": 195.53,
+  "sanity": {
+    "provenance": {
+      "returncode": 0,
+      "duration_s": 0.34
+    },
+    "diagnostics": {
+      "returncode": 0,
+      "duration_s": 0.28
+    },
+    "sandbox": {
+      "returncode": 0,
+      "duration_s": 1.69
+    },
+    "store": {
+      "returncode": 0,
+      "duration_s": 2.32
+    },
+    "chunks": {
+      "returncode": 0,
+      "duration_s": 0.38
+    }
+  },
+  "targets": {
+    "provenance": [
+      "tests.test_stage1_provenance"
+    ],
+    "diagnostics": [
+      "tests.test_stage2_diagnostics_ab"
+    ],
+    "sandbox": [
+      "tests.test_stage4_sandbox"
+    ],
+    "store": [
+      "tests.test_stage0_storage"
+    ],
+    "chunks": [
+      "tests.test_stage3_language_chunks"
+    ]
+  },
+  "mutants": [
+    {
+      "id": "P01",
+      "module": "provenance",
+      "file": "src/learnforge/provenance.py",
+      "category": "boolean-op",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.34,
+      "detail": "FAILED (failures=4)"
+    },
+    {
+      "id": "P02",
+      "module": "provenance",
+      "file": "src/learnforge/provenance.py",
+      "category": "boolean-not",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.32,
+      "detail": "FAILED (failures=5)"
+    },
+    {
+      "id": "P03",
+      "module": "provenance",
+      "file": "src/learnforge/provenance.py",
+      "category": "boundary",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.31,
+      "detail": "FAILED (failures=3)"
+    },
+    {
+      "id": "P04",
+      "module": "provenance",
+      "file": "src/learnforge/provenance.py",
+      "category": "cap",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.33,
+      "detail": "FAILED (failures=4)"
+    },
+    {
+      "id": "P05",
+      "module": "provenance",
+      "file": "src/learnforge/provenance.py",
+      "category": "cap",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.34,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "P06",
+      "module": "provenance",
+      "file": "src/learnforge/provenance.py",
+      "category": "cap",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.32,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "P07",
+      "module": "provenance",
+      "file": "src/learnforge/provenance.py",
+      "category": "cap",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.33,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "P08",
+      "module": "provenance",
+      "file": "src/learnforge/provenance.py",
+      "category": "boolean",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.31,
+      "detail": "FAILED (failures=4)"
+    },
+    {
+      "id": "P09",
+      "module": "provenance",
+      "file": "src/learnforge/provenance.py",
+      "category": "boolean",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.32,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "P10",
+      "module": "provenance",
+      "file": "src/learnforge/provenance.py",
+      "category": "hash",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.33,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "P11",
+      "module": "provenance",
+      "file": "src/learnforge/provenance.py",
+      "category": "validation",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.33,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "P12",
+      "module": "provenance",
+      "file": "src/learnforge/provenance.py",
+      "category": "cap",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.33,
+      "detail": "FAILED (failures=2)"
+    },
+    {
+      "id": "D01",
+      "module": "diagnostics",
+      "file": "src/learnforge/diagnostics.py",
+      "category": "compare",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.29,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "D02",
+      "module": "diagnostics",
+      "file": "src/learnforge/diagnostics.py",
+      "category": "compare",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.31,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "D03",
+      "module": "diagnostics",
+      "file": "src/learnforge/diagnostics.py",
+      "category": "compare",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.27,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "D04",
+      "module": "diagnostics",
+      "file": "src/learnforge/diagnostics.py",
+      "category": "compare",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.29,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "D05",
+      "module": "diagnostics",
+      "file": "src/learnforge/diagnostics.py",
+      "category": "compare",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.24,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "D06",
+      "module": "diagnostics",
+      "file": "src/learnforge/diagnostics.py",
+      "category": "compare",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.25,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "D07",
+      "module": "diagnostics",
+      "file": "src/learnforge/diagnostics.py",
+      "category": "compare",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.3,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "D08",
+      "module": "diagnostics",
+      "file": "src/learnforge/diagnostics.py",
+      "category": "math",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.27,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "D09",
+      "module": "diagnostics",
+      "file": "src/learnforge/diagnostics.py",
+      "category": "math",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.27,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "D10",
+      "module": "diagnostics",
+      "file": "src/learnforge/diagnostics.py",
+      "category": "boolean",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.27,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "D11",
+      "module": "diagnostics",
+      "file": "src/learnforge/diagnostics.py",
+      "category": "significance",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.29,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "D12",
+      "module": "diagnostics",
+      "file": "src/learnforge/diagnostics.py",
+      "category": "lifecycle",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.28,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "S01",
+      "module": "sandbox",
+      "file": "src/learnforge/sandbox.py",
+      "category": "whitelist",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 1.56,
+      "detail": "FAILED (failures=2)"
+    },
+    {
+      "id": "S02",
+      "module": "sandbox",
+      "file": "src/learnforge/sandbox.py",
+      "category": "whitelist",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 1.62,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "S03",
+      "module": "sandbox",
+      "file": "src/learnforge/sandbox.py",
+      "category": "blacklist",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 1.58,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "S04",
+      "module": "sandbox",
+      "file": "src/learnforge/sandbox.py",
+      "category": "ast",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 1.63,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "S05",
+      "module": "sandbox",
+      "file": "src/learnforge/sandbox.py",
+      "category": "ast",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 1.18,
+      "detail": "FAILED (failures=4)"
+    },
+    {
+      "id": "S06",
+      "module": "sandbox",
+      "file": "src/learnforge/sandbox.py",
+      "category": "shell-whitelist",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.91,
+      "detail": "FAILED (failures=2)"
+    },
+    {
+      "id": "S07",
+      "module": "sandbox",
+      "file": "src/learnforge/sandbox.py",
+      "category": "shell-danger",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 1.75,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "S08",
+      "module": "sandbox",
+      "file": "src/learnforge/sandbox.py",
+      "category": "shell-path",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 1.69,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "S09",
+      "module": "sandbox",
+      "file": "src/learnforge/sandbox.py",
+      "category": "shell-pipe",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 1.7,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "S10",
+      "module": "sandbox",
+      "file": "src/learnforge/sandbox.py",
+      "category": "timeout",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.81,
+      "detail": "FAILED (failures=4)"
+    },
+    {
+      "id": "S11",
+      "module": "sandbox",
+      "file": "src/learnforge/sandbox.py",
+      "category": "fixture-limit",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.85,
+      "detail": "FAILED (failures=4)"
+    },
+    {
+      "id": "S12",
+      "module": "sandbox",
+      "file": "src/learnforge/sandbox.py",
+      "category": "shell-path",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 1.75,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "T01",
+      "module": "store",
+      "file": "src/learnforge/store.py",
+      "category": "etag",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 2.16,
+      "detail": "FAILED (failures=1, errors=1)"
+    },
+    {
+      "id": "T02",
+      "module": "store",
+      "file": "src/learnforge/store.py",
+      "category": "repair",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 2.31,
+      "detail": "FAILED (failures=2)"
+    },
+    {
+      "id": "T03",
+      "module": "store",
+      "file": "src/learnforge/store.py",
+      "category": "repair",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 2.3,
+      "detail": "FAILED (failures=1, errors=1)"
+    },
+    {
+      "id": "T04",
+      "module": "store",
+      "file": "src/learnforge/store.py",
+      "category": "repair-tail",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 1.91,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "T05",
+      "module": "store",
+      "file": "src/learnforge/store.py",
+      "category": "idempotency",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 2.7,
+      "detail": "FAILED (failures=2)"
+    },
+    {
+      "id": "T06",
+      "module": "store",
+      "file": "src/learnforge/store.py",
+      "category": "guard",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.41,
+      "detail": "sys:1: ResourceWarning: unclosed file <_io.TextIOWrapper name=20 encoding='UTF-8'>"
+    },
+    {
+      "id": "T07",
+      "module": "store",
+      "file": "src/learnforge/store.py",
+      "category": "cache-read",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 2.44,
+      "detail": "FAILED (errors=1)"
+    },
+    {
+      "id": "T08",
+      "module": "store",
+      "file": "src/learnforge/store.py",
+      "category": "jsonl-read",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 2.3,
+      "detail": "FAILED (failures=5, errors=1)"
+    },
+    {
+      "id": "T09",
+      "module": "store",
+      "file": "src/learnforge/store.py",
+      "category": "append",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 2.18,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "T10",
+      "module": "store",
+      "file": "src/learnforge/store.py",
+      "category": "repair-bom",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 2.45,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "T11",
+      "module": "store",
+      "file": "src/learnforge/store.py",
+      "category": "append-validation",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.56,
+      "detail": "FAILED (failures=3)"
+    },
+    {
+      "id": "T12",
+      "module": "store",
+      "file": "src/learnforge/store.py",
+      "category": "jsonl-read",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 2.24,
+      "detail": "FAILED (failures=5, errors=1)"
+    },
+    {
+      "id": "C01",
+      "module": "chunks",
+      "file": "src/learnforge/chunks.py",
+      "category": "validation",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.26,
+      "detail": "FAILED (errors=6)"
+    },
+    {
+      "id": "C02",
+      "module": "chunks",
+      "file": "src/learnforge/chunks.py",
+      "category": "audio-boundary",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.26,
+      "detail": "FAILED (errors=6)"
+    },
+    {
+      "id": "C03",
+      "module": "chunks",
+      "file": "src/learnforge/chunks.py",
+      "category": "validation",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.27,
+      "detail": "FAILED (errors=6)"
+    },
+    {
+      "id": "C04",
+      "module": "chunks",
+      "file": "src/learnforge/chunks.py",
+      "category": "fsrs",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.41,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "C05",
+      "module": "chunks",
+      "file": "src/learnforge/chunks.py",
+      "category": "fsrs-due",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.39,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "C06",
+      "module": "chunks",
+      "file": "src/learnforge/chunks.py",
+      "category": "rating",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.4,
+      "detail": "FAILED (errors=1)"
+    },
+    {
+      "id": "C07",
+      "module": "chunks",
+      "file": "src/learnforge/chunks.py",
+      "category": "lookup",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.4,
+      "detail": "FAILED (errors=1)"
+    },
+    {
+      "id": "C08",
+      "module": "chunks",
+      "file": "src/learnforge/chunks.py",
+      "category": "cloze",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.27,
+      "detail": "FAILED (failures=1, errors=2)"
+    },
+    {
+      "id": "C09",
+      "module": "chunks",
+      "file": "src/learnforge/chunks.py",
+      "category": "cloze",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.4,
+      "detail": "FAILED (failures=2)"
+    },
+    {
+      "id": "C10",
+      "module": "chunks",
+      "file": "src/learnforge/chunks.py",
+      "category": "cloze-lang",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.41,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "C11",
+      "module": "chunks",
+      "file": "src/learnforge/chunks.py",
+      "category": "validation-lang",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.41,
+      "detail": "FAILED (failures=1)"
+    },
+    {
+      "id": "C12",
+      "module": "chunks",
+      "file": "src/learnforge/chunks.py",
+      "category": "fsrs-due",
+      "status": "killed",
+      "killed": true,
+      "returncode": 1,
+      "duration_s": 0.4,
+      "detail": "FAILED (failures=1)"
+    }
+  ],
+  "surviving_ids": [],
+  "baseline": {
+    "label": "baseline",
+    "generated_at": "2026-12-07T17:59:44Z",
+    "total_mutants": 60,
+    "killed": 58,
+    "survived": 2,
+    "kill_rate": 0.9667,
+    "surviving_ids": [
+      "D07",
+      "T07"
+    ],
+    "duration_s": 182.53,
+    "surviving": [
+      {
+        "id": "D07",
+        "module": "diagnostics",
+        "category": "compare",
+        "status": "survived",
+        "detail": "OK"
+      },
+      {
+        "id": "T07",
+        "module": "store",
+        "category": "cache-read",
+        "status": "survived",
+        "detail": "OK"
+      }
+    ]
+  },
+  "equivalents": [],
+  "non_equivalent_total": 60,
+  "non_equivalent_killed": 60,
+  "non_equivalent_kill_rate": 1.0,
+  "baseline_survivor_diagnosis": [
+    {
+      "id": "D07",
+      "verdict": "test_blind_spot_fixed",
+      "detail": "校准 ok 死区（|diff|<=15）未被覆盖；在 tests/test_stage2_diagnostics_ab.py 增加预测/实得分接近场景，终态杀死。"
+    },
+    {
+      "id": "T07",
+      "verdict": "test_blind_spot_fixed",
+      "detail": "缺失 YAML 的 default 返回与缺失学科包 LFError 未被覆盖；在 tests/test_stage0_storage.py 增加 StoreBoundaryTests，终态杀死。"
+    }
+  ],
+  "fuzz_cases": {
+    "storage": 250,
+    "provenance": 300,
+    "diagnostics": 100,
+    "chunks": 150,
+    "sandbox_python": 200,
+    "sandbox_shell": 250,
+    "total": 1250
+  },
+  "fuzz_test_file": "tests/test_stage8_mutation_fuzz.py",
+  "notes": "基线 58/60 (96.67%)；两条存活均为测试盲区而非等价，补精准断言后终态 60/60 (100%)。无等价变异体。"
+}

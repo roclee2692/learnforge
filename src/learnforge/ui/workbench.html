@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LearnForge 工作台</title>
+<link rel="stylesheet" href="/workbench.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">LF</span>
+    <span class="brand-name">LearnForge</span>
+    <span class="brand-sub">v2.0 工作台</span>
+  </div>
+  <nav class="tabs" aria-label="工作区">
+    <button class="tab is-active" data-view="dashboard" type="button">体检看板</button>
+    <button class="tab" data-view="practice" type="button">刷题 · 语块 · 沙箱</button>
+    <button class="tab" data-view="audit" type="button">来源 · A/B · 导出</button>
+  </nav>
+  <div class="top-actions">
+    <span id="sse-badge" class="badge badge-wait" title="SSE 实时更新状态">SSE 连接中</span>
+    <span id="ai-badge" class="badge" title="AI 接口连接状态（未配 Key 时支持一键复制给免费 AI 并导入结果）">AI 状态检测中</span>
+    <label class="select-wrap">学科
+      <select id="pack-select" aria-label="选择学科包"></select>
+    </label>
+    <label class="select-wrap">窗口
+      <select id="window-select" aria-label="滚动窗口">
+        <option value="3">3</option>
+        <option value="5" selected>5</option>
+        <option value="7">7</option>
+        <option value="10">10</option>
+      </select>
+    </label>
+    <button id="theme-toggle" class="btn btn-ghost" type="button">深色</button>
+    <button id="copy-briefing" class="btn" type="button">复制简报</button>
+    <button id="help-btn" class="btn btn-ghost" type="button" aria-label="帮助与键盘快捷键">帮助</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section id="view-dashboard" class="view is-active" aria-label="波动体检与底线看板">
+    <div class="grid grid-dashboard">
+      <article class="card card-span-2">
+        <div class="card-head">
+          <h2>零上下文简报</h2>
+          <span id="overview-attempts" class="muted">作答 0</span>
+        </div>
+        <pre id="briefing-text" class="briefing">加载中…</pre>
+        <div class="row">
+          <button id="dashboard-export-json" class="btn btn-ghost" type="button">导出 JSON</button>
+          <button id="dashboard-export-csv" class="btn btn-ghost" type="button">导出 CSV</button>
+        </div>
+      </article>
+
+      <article class="card card-span-2">
+        <div class="card-head"><h2>滚动底线与中位趋势</h2><span class="legend"><i class="dot dot-floor"></i>底线 <i class="dot dot-median"></i>中位</span></div>
+        <div id="simpson-banner" class="banner" hidden></div>
+        <div id="trend-chart" class="chart" role="img" aria-label="滚动底线与中位趋势图"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><h2>错因收敛</h2></div>
+        <div id="convergence" class="stack">加载中…</div>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><h2>多维 Rubric</h2></div>
+        <div id="rubric-chart" class="stack">加载中…</div>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><h2>盲测校准</h2></div>
+        <div id="calibration-chart" class="stack">加载中…</div>
+      </article>
+    </div>
+  </section>
+
+  <section id="view-practice" class="view" aria-label="刷题、语块卡与沙箱实操台">
+    <div class="grid grid-practice">
+      <article class="card card-span-2">
+        <div class="card-head">
+          <h2>分页抽题</h2>
+          <span id="question-page-info" class="muted">第 1 页</span>
+        </div>
+        <div class="filters">
+          <input id="question-concept" class="input" placeholder="知识点前缀，如 german.case" aria-label="知识点筛选">
+          <select id="question-type" class="input" aria-label="题型筛选">
+            <option value="">全部题型</option>
+            <option value="choice">选择</option>
+            <option value="judge">判断</option>
+            <option value="fill">填空</option>
+            <option value="calc">计算</option>
+            <option value="sql">SQL</option>
+            <option value="short">简答</option>
+            <option value="sandbox">沙箱</option>
+          </select>
+          <input id="question-search" class="input" placeholder="搜题干 / 题型 / 知识点（如 sql）" aria-label="题干与关键词搜索">
+          <button id="question-search-btn" class="btn" type="button">筛选</button>
+          <button id="blueprint-btn" class="btn btn-ghost" type="button">蓝图抽题</button>
+        </div>
+        <div id="symbol-bar" class="symbol-bar" aria-label="快捷符号插入">
+          <span class="muted">快捷符号：</span>
+          <button class="sym-btn" type="button" data-sym="π">π</button>
+          <button class="sym-btn" type="button" data-sym="σ">σ</button>
+          <button class="sym-btn" type="button" data-sym="⋈">⋈</button>
+          <button class="sym-btn" type="button" data-sym="∪">∪</button>
+          <button class="sym-btn" type="button" data-sym="∩">∩</button>
+          <button class="sym-btn" type="button" data-sym="−">−</button>
+          <button class="sym-btn" type="button" data-sym="ρ">ρ</button>
+          <button class="sym-btn" type="button" data-sym="≥">≥</button>
+          <button class="sym-btn" type="button" data-sym="≤">≤</button>
+          <button class="sym-btn" type="button" data-sym="≠">≠</button>
+          <button class="sym-btn" type="button" data-sym="ä">ä</button>
+          <button class="sym-btn" type="button" data-sym="ö">ö</button>
+          <button class="sym-btn" type="button" data-sym="ü">ü</button>
+          <button class="sym-btn" type="button" data-sym="ß">ß</button>
+        </div>
+        <div id="blueprint-output" class="stack muted"></div>
+        <div id="question-list" class="stack">加载中…</div>
+        <div class="row pager">
+          <button id="question-prev" class="btn btn-ghost" type="button">上一页</button>
+          <button id="question-next" class="btn btn-ghost" type="button">下一页</button>
+          <button id="submit-answers" class="btn btn-primary" type="button">交卷判分</button>
+        </div>
+        <div id="session-output" class="stack" aria-live="polite"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><h2>语块卡 · FSRS</h2><span id="chunk-count" class="muted">0 张</span></div>
+        <div class="row">
+          <button id="chunk-review-btn" class="btn" type="button">取到期语块</button>
+        </div>
+        <div id="chunk-list" class="stack">加载中…</div>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><h2>沙箱实操台</h2></div>
+        <p class="muted sandbox-guide">使用步骤：① 选 Python 或 Shell → ② 点「合法预设」体验正常判分，或点「非法预设」查看安全拦截 → ③ 点「运行沙箱」。</p>
+        <div class="filters">
+          <select id="sandbox-kind" class="input" aria-label="沙箱类型">
+            <option value="python">Python</option>
+            <option value="shell">Shell</option>
+          </select>
+          <button id="preset-ok" class="btn btn-ghost" type="button">合法预设</button>
+          <button id="preset-bad" class="btn btn-ghost" type="button">非法预设</button>
+        </div>
+        <label class="field">代码 / 命令
+          <textarea id="sandbox-code" class="textarea" spellcheck="false" aria-label="沙箱代码"></textarea>
+        </label>
+        <label class="field">Shell 样例文件（JSON）
+          <textarea id="sandbox-fixtures" class="textarea textarea-sm" spellcheck="false" aria-label="样例文件 JSON">{}</textarea>
+        </label>
+        <label class="field">期望 stdout
+          <input id="sandbox-expected" class="input" aria-label="期望输出">
+        </label>
+        <button id="sandbox-run" class="btn btn-primary" type="button">运行沙箱</button>
+        <div id="sandbox-output" class="stack" aria-live="polite"></div>
+      </article>
+    </div>
+  </section>
+
+  <section id="view-audit" class="view" aria-label="来源审计、技能 A/B 与 NotebookLM 台">
+    <div class="grid grid-audit">
+      <article class="card card-span-2">
+        <div class="card-head"><h2>来源硬审计</h2><span id="audit-score" class="muted"></span></div>
+        <div id="audit-summary" class="stack">加载中…</div>
+        <div id="audit-downgrades" class="stack"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><h2>反证冲突图谱</h2></div>
+        <div id="conflict-groups" class="stack">加载中…</div>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><h2>技能 A/B 效用与 95% CI</h2></div>
+        <div id="ab-chart" class="chart">加载中…</div>
+        <div id="ab-list" class="stack"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><h2>分层微调（ETag / If-Match）</h2></div>
+        <div class="filters">
+          <select id="tier-concept" class="input" aria-label="知识点"></select>
+          <select id="tier-value" class="input" aria-label="分层">
+            <option value="core">核心主干</option>
+            <option value="exam_only">应试速通</option>
+            <option value="lookup">现查索引</option>
+          </select>
+        </div>
+        <input id="tier-note" class="input" placeholder="lookup 备注（可选）" aria-label="lookup 备注">
+        <button id="tier-save" class="btn btn-primary" type="button">保存分层</button>
+        <div id="tier-status" class="muted" aria-live="polite"></div>
+      </article>
+
+      <article class="card card-span-2">
+        <div class="card-head"><h2>NotebookLM 离线包</h2></div>
+        <div class="row">
+          <button id="export-btn" class="btn btn-primary" type="button">一键导出 + manifest 预览</button>
+        </div>
+        <pre id="export-preview" class="preview">尚未导出</pre>
+      </article>
+    </div>
+  </section>
+</main>
+
+<div id="help-modal" class="modal-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="help-title">
+    <div class="card-head">
+      <h2 id="help-title">键盘与帮助</h2>
+      <button id="help-close" class="btn btn-small" type="button" aria-label="关闭帮助">关闭</button>
+    </div>
+    <p class="muted">工作台全部功能可仅用键盘完成：<strong>Tab</strong> 依次聚焦导航、学科、时间窗与操作按钮；<strong>Enter/Space</strong> 激活；<strong>Escape</strong> 关闭本帮助。</p>
+    <p class="muted">数据全部来自本机 <code>LF_DATA</code>；页面不加载任何外部 CDN、字体或脚本。SSE 断线会自动携带 Last-Event-ID 重连。</p>
+  </div>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script src="/workbench.js" defer></script>
+</body>
+</html>

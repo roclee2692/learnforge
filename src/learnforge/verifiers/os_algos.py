@@ -16,6 +16,17 @@ def _num(x):
     return x
 
 
+def _pos_int(x, what: str, minimum: int = 1) -> int:
+    """参数校验：必须是 >= minimum 的整数（bool 不算）。非法时抛 ValueError 而不是崩溃或算出错值。"""
+    if isinstance(x, bool) or not isinstance(x, int) or x < minimum:
+        raise ValueError(f"{what} 必须是 >= {minimum} 的整数，收到 {x!r}")
+    return x
+
+
+def _nonneg_int(x, what: str) -> int:
+    return _pos_int(x, what, 0)
+
+
 # ---------------------------------------------------------------- 页面置换
 
 def page_replace(frames: int, refs: list, algo: str = "FIFO") -> dict:
@@ -26,6 +37,9 @@ def page_replace(frames: int, refs: list, algo: str = "FIFO") -> dict:
     algo = algo.upper()
     if algo not in {"FIFO", "LRU", "OPT", "CLOCK"}:
         raise ValueError(f"未知算法 {algo}")
+    _pos_int(frames, "frames")
+    if not isinstance(refs, (list, tuple)):
+        raise ValueError("refs 必须是访问序列（列表）")
     mem: list = []            # 物理块里的页，按块号排列
     order: list = []          # FIFO：装入顺序；LRU：最近使用顺序（末尾最新）
     use: list = []            # CLOCK 的访问位
@@ -97,6 +111,24 @@ def cpu_sched(procs: list, algo: str = "FCFS", quantum: int | None = None,
     平局一律按到达时间、再按输入顺序。
     """
     algo = algo.upper()
+    if algo not in {"FCFS", "SJF", "SRTF", "HRRN", "RR", "PRIO", "PPRIO"}:
+        raise ValueError(f"未知算法 {algo}")
+    if not isinstance(procs, (list, tuple)) or not procs:
+        raise ValueError("procs 不能为空")
+    seen_names = set()
+    for p in procs:
+        nm = p.get("name")
+        if not isinstance(nm, str) or not nm:
+            raise ValueError("每个进程都要有非空的 name")
+        if nm in seen_names:
+            raise ValueError(f"进程名 {nm} 重复（完成时刻按名字记账，重名会算错）")
+        seen_names.add(nm)
+        _pos_int(p.get("burst"), f"进程 {nm} 的 burst")
+        _nonneg_int(p.get("arrive"), f"进程 {nm} 的 arrive")
+        if algo in ("PRIO", "PPRIO") and not isinstance(p.get("priority"), (int, float)):
+            raise ValueError(f"{algo} 需要进程 {nm} 给出数值 priority")
+    if algo == "RR":
+        _pos_int(quantum, "RR 的 quantum")
     ps = [dict(p, idx=i, left=p["burst"]) for i, p in enumerate(procs)]
     sign = 1 if small_priority_first else -1
     t = 0
@@ -118,8 +150,6 @@ def cpu_sched(procs: list, algo: str = "FCFS", quantum: int | None = None,
         return (p["arrive"], p["idx"])
 
     if algo == "RR":
-        if not quantum:
-            raise ValueError("RR 需要 quantum")
         pending = sorted(ps, key=tie)
         queue: list = []
         while pending or queue:
@@ -195,6 +225,38 @@ def _le(a, b):
     return all(x <= y for x, y in zip(a, b))
 
 
+def _check_banker_args(available, max, allocation, request, names):
+    """银行家参数校验：维度一致、非负整数、allocation <= max、request 下标与向量合法。"""
+    if not isinstance(allocation, (list, tuple)) or not allocation:
+        raise ValueError("allocation 不能为空")
+    n, m = len(allocation), len(available)
+    if m == 0:
+        raise ValueError("available 不能为空")
+    if any(isinstance(x, bool) or not isinstance(x, int) or x < 0 for x in available):
+        raise ValueError("available 必须是非负整数向量")
+    for label, mat in (("max", max), ("allocation", allocation)):
+        if len(mat) != n:
+            raise ValueError(f"{label} 的行数必须与 allocation 一致（{n} 个进程）")
+        for i, row in enumerate(mat):
+            if len(row) != m:
+                raise ValueError(f"{label}[{i}] 的长度必须等于资源种数 {m}")
+            if any(isinstance(x, bool) or not isinstance(x, int) or x < 0 for x in row):
+                raise ValueError(f"{label}[{i}] 必须是非负整数向量")
+    for i in range(n):
+        if any(a > mx for a, mx in zip(allocation[i], max[i])):
+            raise ValueError(f"allocation[{i}] 超过 max[{i}]：已分配不能大于最大需求")
+    if names is not None and len(names) != n:
+        raise ValueError("names 的个数必须等于进程数")
+    if request is not None:
+        i, vec = request.get("proc"), request.get("vec")
+        if isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < n:
+            raise ValueError(f"request.proc 必须是 0~{n - 1} 的进程下标，收到 {i!r}")
+        if not isinstance(vec, (list, tuple)) or len(vec) != m:
+            raise ValueError(f"request.vec 的长度必须等于资源种数 {m}")
+        if any(isinstance(x, bool) or not isinstance(x, int) or x < 0 for x in vec):
+            raise ValueError("request.vec 必须是非负整数向量")
+
+
 def banker(available: list, max: list, allocation: list, request: dict | None = None,
            names: list | None = None) -> dict:
     """银行家算法。request: {"proc": 1, "vec": [1,0,2]}（proc 是下标）。
@@ -202,6 +264,7 @@ def banker(available: list, max: list, allocation: list, request: dict | None = 
     返回 safe、一条安全序列（每轮从下标最小的进程开始找），以及 need 矩阵。
     安全序列通常不唯一，判分请用 check_banker_sequence。
     """
+    _check_banker_args(available, max, allocation, request, names)
     n = len(allocation)
     names = names or [f"P{i}" for i in range(n)]
     need = [[m - a for m, a in zip(max[i], allocation[i])] for i in range(n)]
@@ -253,10 +316,21 @@ def check_banker_sequence(given, available, max, allocation, request=None, names
     names = names or [f"P{i}" for i in range(n)]
     if isinstance(given, str):
         given = [g.strip() for g in given.replace("→", ",").replace("->", ",").split(",") if g.strip()]
+    else:
+        try:
+            given = list(given)
+        except TypeError:
+            return {"correct": False, "reason": "安全序列必须是进程名序列"}
     base = banker(available, max, allocation, request, names)
+    if request is not None and not base.get("granted"):
+        return {"correct": False, "reason": base.get("reason", "请求未获批准，不能按试分配后的状态判分")}
     st = base.get("after_request", {"available": available, "allocation": allocation, "need": base["need"]})
     work = list(st["available"])
-    if sorted(given) != sorted(names):
+    try:
+        valid_names = sorted(given) == sorted(names)
+    except TypeError:
+        valid_names = False
+    if not valid_names:
         return {"correct": False, "reason": "序列必须恰好包含每个进程一次"}
     for g in given:
         i = names.index(g)
@@ -282,6 +356,22 @@ def disk_sched(head: int, requests: list, algo: str = "FCFS", direction: str = "
         algo, to_end = "SCAN", False
     if algo == "CLOOK":
         algo, to_end = "CSCAN", False
+    if algo not in {"FCFS", "SSTF", "SCAN", "CSCAN"}:
+        raise ValueError(f"未知算法 {algo}")
+    if direction not in ("up", "down"):
+        raise ValueError(f"direction 只能是 up / down，收到 {direction!r}")
+    _nonneg_int(head, "head")
+    if not isinstance(requests, (list, tuple)):
+        raise ValueError("requests 必须是柱面号列表")
+    for c in requests:
+        _nonneg_int(c, "requests 里的柱面号")
+    _nonneg_int(min_cyl, "min_cyl")
+    if max_cyl is not None:
+        _nonneg_int(max_cyl, "max_cyl")
+        if max_cyl < min_cyl:
+            raise ValueError("max_cyl 不能小于 min_cyl")
+        if head > max_cyl or any(c > max_cyl for c in requests):
+            raise ValueError("磁头号或请求柱面超出 max_cyl")
     reqs = list(requests)
     up_dir = direction == "up"
     # 路径点：(柱面, 是否为“跳回另一端”的那一段)
@@ -349,6 +439,9 @@ def _int(x):
 def addr_translate(page_size: int, page_table: dict, logical, hex_out: bool = False) -> dict:
     """分页地址变换。page_table: {"0": 5, "1": 10, ...}（页号 → 块号）。logical 支持 2500、"0x0A5C"、"0A5Ch"。"""
     la = _int(logical)
+    _pos_int(page_size, "page_size")
+    if la < 0:
+        raise ValueError(f"逻辑地址不能为负：{logical!r}")
     page, offset = divmod(la, page_size)
     table = {int(k): v for k, v in page_table.items()}
     if page not in table or table[page] is None:
@@ -367,6 +460,11 @@ def eat(mem_ns: float, hit_rate: float, tlb_ns: float = 0, levels: int = 1,
       EAT = h·(tlb + mem) + (1-h)·(tlb + levels·mem + mem)
     并行：TLB 与页表同时查，未命中时不额外付 tlb。
     """
+    if not 0 <= hit_rate <= 1:
+        raise ValueError(f"hit_rate 必须在 0~1 之间，收到 {hit_rate!r}")
+    if mem_ns <= 0 or tlb_ns < 0:
+        raise ValueError("mem_ns 必须为正、tlb_ns 不能为负")
+    _pos_int(levels, "levels")
     h = Fraction(str(hit_rate))
     m, t = Fraction(str(mem_ns)), Fraction(str(tlb_ns))
     hit = t + m
@@ -378,7 +476,14 @@ def eat(mem_ns: float, hit_rate: float, tlb_ns: float = 0, levels: int = 1,
 
 def page_table_levels(va_bits: int, page_size: int, pte_bytes: int) -> dict:
     """多级页表：每页能放多少个页表项，需要几级。"""
+    _pos_int(page_size, "page_size", 2)
+    if page_size & (page_size - 1):
+        raise ValueError(f"page_size 必须是 2 的幂，收到 {page_size}")
+    _pos_int(pte_bytes, "pte_bytes")
+    if pte_bytes > page_size:
+        raise ValueError("pte_bytes 不能大于 page_size（一页至少放得下一个页表项）")
     offset_bits = page_size.bit_length() - 1
+    _pos_int(va_bits, "va_bits", offset_bits + 1)
     per_page = page_size // pte_bytes
     idx_bits = per_page.bit_length() - 1
     page_bits = va_bits - offset_bits
@@ -392,6 +497,12 @@ def page_table_levels(va_bits: int, page_size: int, pte_bytes: int) -> dict:
 def inode_max(block_size: int, addr_bytes: int, direct: int, single: int = 0,
               double: int = 0, triple: int = 0) -> dict:
     """混合索引分配的最大文件长度。返回块数与字节数（以及 KB/MB/GB 读法）。"""
+    _pos_int(block_size, "block_size")
+    _pos_int(addr_bytes, "addr_bytes")
+    if addr_bytes > block_size:
+        raise ValueError("addr_bytes 不能大于 block_size（一块至少放得下一个地址）")
+    for nm, v in (("direct", direct), ("single", single), ("double", double), ("triple", triple)):
+        _nonneg_int(v, nm)
     k = block_size // addr_bytes
     blocks = direct + single * k + double * k ** 2 + triple * k ** 3
     size = blocks * block_size
@@ -408,6 +519,12 @@ def inode_max(block_size: int, addr_bytes: int, direct: int, single: int = 0,
 
 def inode_locate(byte_offset: int, block_size: int, addr_bytes: int, direct: int) -> dict:
     """给定文件内字节偏移，判断落在直接 / 一次 / 二次 / 三次间接，以及逻辑块号。"""
+    _nonneg_int(byte_offset, "byte_offset")
+    _pos_int(block_size, "block_size")
+    _pos_int(addr_bytes, "addr_bytes")
+    if addr_bytes > block_size:
+        raise ValueError("addr_bytes 不能大于 block_size")
+    _nonneg_int(direct, "direct")
     k = block_size // addr_bytes
     lb = byte_offset // block_size
     if lb < direct:
@@ -425,9 +542,21 @@ def inode_locate(byte_offset: int, block_size: int, addr_bytes: int, direct: int
 def bitmap(word_bits: int, block: int | None = None, row: int | None = None, col: int | None = None,
            base: int = 1) -> dict:
     """位示图换算。base=1 表示行号、列号、盘块号都从 1 开始（汤小丹教材口径）；base=0 从 0 开始。"""
+    _pos_int(word_bits, "word_bits")
+    if base not in (0, 1):
+        raise ValueError("base 只能是 0 或 1")
     if block is not None:
+        if row is not None or col is not None:
+            raise ValueError("block 与 row/col 只能给一种")
+        _pos_int(block, "block", base)
         b = block - base
         return {"row": b // word_bits + base, "col": b % word_bits + base}
+    if row is None or col is None:
+        raise ValueError("要么给 block，要么同时给 row 和 col")
+    _pos_int(row, "row", base)
+    _pos_int(col, "col", base)
+    if col >= base + word_bits:
+        raise ValueError(f"col 超出字长：应在 {base}~{base + word_bits - 1} 之间")
     return {"block": (row - base) * word_bits + (col - base) + base}
 
 

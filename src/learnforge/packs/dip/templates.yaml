@@ -1,0 +1,44 @@
+templates:
+  - concept: dip.conv
+    kind: pair_drill
+    mode: choice
+    score: 4
+    stem: "空间滤波核心直觉：{prompt}，最合理的解释或选择是？"
+    items:
+      - {prompt: "面对椒盐噪声（孤立极亮/极暗脉冲点），想同时保护边缘清晰度", answer: "中值滤波（非线性排序滤波，去脉冲噪且少模糊边缘）", clue: "椒盐噪声"}
+      - {prompt: "滤波器核所有元素之和为 0（如 Laplacian / Sobel）", answer: "恒定灰度区域输出为 0，专门响应灰度突变（边缘/细节）", clue: "零和核"}
+      - {prompt: "平滑滤波器核元素非负且总和归一化为 1", answer: "保持恒定灰度区域平均亮度不变，抑制高频噪声", clue: "归一平滑核"}
+      - {prompt: "核矩阵中心对称时，二维卷积与二维相关的关系", answer: "旋转 180° 后核不变，因此卷积与相关计算结果完全相同", clue: "对称核"}
+  - concept: dip.edge
+    kind: pair_drill
+    mode: choice
+    score: 5
+    stem: "边缘检测机制：{prompt}，对应哪一步或哪种性质？"
+    items:
+      - {prompt: "Canny 算法中把粗梯度响应细化为单像素宽边缘", answer: "非极大值抑制（NMS，沿梯度方向比较两侧像素）", clue: "单像素细化"}
+      - {prompt: "Canny 算法中减少孤立伪边缘同时保留弱连接真边缘", answer: "双阈值滞后连接（强边缘直接保留，弱边缘仅当连到强边缘时保留）", clue: "滞后阈值"}
+      - {prompt: "Laplacian 二阶微分算子对噪声极其敏感的改进办法", answer: "先高斯平滑再做 Laplacian（LoG 算子）", clue: "二阶导抗噪"}
+      - {prompt: "Sobel 算子相比简单一阶差分 [-1, 1] 的核心优势", answer: "在正交方向引入 [1, 2, 1] 加权平滑，具备一定抗噪能力", clue: "Sobel 抗噪"}
+  - concept: dip.freq
+    kind: pair_drill
+    mode: choice
+    score: 5
+    stem: "频域处理直觉：{prompt}，会出现什么现象或结论？"
+    items:
+      - {prompt: "在频域使用理想低通滤波器（ILPF）硬截断高频", answer: "空间域对应 sinc 函数震荡，图像边缘产生明显振铃效应（Ringing）", clue: "理想低通副作用"}
+      - {prompt: "使用高斯低通滤波器（GLPF）替代理想低通", answer: "高斯函数的傅里叶变换仍是高斯函数，因此完全无振铃效应", clue: "高斯无振铃"}
+      - {prompt: "图像频谱中心化（乘以 (-1)^(x+y)）后，中心原点 (0,0) 附近代表", answer: "低频分量（图像整体亮度与大面积平滑背景）", clue: "频谱中心"}
+      - {prompt: "把频谱远离中心的区域全部置零并逆变换", answer: "滤除边缘与细节噪声，图像整体变平滑模糊", clue: "滤除高频"}
+  - concept: dip.hist
+    kind: scenario
+    qtype: calc
+    score: 8
+    items:
+      - stem: "给定 8 级灰度（0~7）小图像像素列表 [0, 0, 1, 1, 1, 2, 2, 7]（共 8 像素），做离散直方图均衡化，求原灰度 1 映射后的新灰度值。"
+        answer: {mapped_1: 4}
+        verify:
+          fn: dip.hist_equalize
+          args: {pixels: [0, 0, 1, 1, 1, 2, 2, 7], levels: 8}
+          pick: {mapped_1: "mapping.1"}
+        explain: "原灰度 <=1 的累计像素为 2+3=5，CDF(1)=5/8=0.625，映射值 round(7 × 0.625) = round(4.375) = 4。"
+        hints: ["先统计灰度 0 和 1 的累计出现次数得到 CDF(1)。", "再套用公式 round((L-1) × CDF(1))，此处 L-1=7。"]

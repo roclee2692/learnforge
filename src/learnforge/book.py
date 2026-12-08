@@ -88,7 +88,7 @@ def find(data: Data, pack: str, query: str, k: int = 5) -> list:
             p = json.loads(line)
             docs.append((book, p, Counter(_tokens(p["text"]))))
     n = len(docs)
-    avg = sum(sum(c.values()) for _, _, c in docs) / max(n, 1)
+    avg = sum(sum(c.values()) for _, _, c in docs) / max(n, 1) or 1.0  # 全是空页时兜底，避免除零
     q = _tokens(query)
     df = Counter(t for _, _, c in docs for t in set(c) if t in q)
     scored = []
@@ -105,7 +105,13 @@ def find(data: Data, pack: str, query: str, k: int = 5) -> list:
     out = []
     for s, book, p in scored[:k]:
         text = p["text"]
-        hit = next((text.find(w) for w in [query] + q if w in text), 0)
+        # 片段定位大小写无关：query 或任一词元在原文里的第一处（忽略大小写）命中
+        hit = 0
+        for w in [query] + q:
+            m = re.search(re.escape(w), text, re.I)
+            if m:
+                hit = m.start()
+                break
         snippet = text[max(0, hit - 60): hit + 140].replace("\n", " ")
         out.append({"book": book, "page": p["page"], "pdf_page": p["pdf_page"], "score": round(s, 2),
                     "snippet": snippet})

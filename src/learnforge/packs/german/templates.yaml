@@ -1,0 +1,60 @@
+templates:
+  - concept: german.article
+    kind: pair_drill
+    mode: choice
+    score: 4
+    stem: "德语名词冠词绑定：词义「{prompt}」对应的定冠词与名词是？"
+    explain: "请连同冠词与复数一起记忆，不要只记裸词。"
+    items:
+      - {prompt: "桌子（阳性）", answer: "der Tisch", clue: "阳性常用词", note: "复数 die Tische"}
+      - {prompt: "书（中性）", answer: "das Buch", clue: "中性词", note: "复数 die Bücher"}
+      - {prompt: "大学（阴性，-ität 结尾必阴性）", answer: "die Universität", clue: "-ität 后缀规律", note: "复数 die Universitäten"}
+      - {prompt: "女孩（中性，-chen 缩小型必中性）", answer: "das Mädchen", clue: "-chen 后缀规律", note: "复数 die Mädchen"}
+      - {prompt: "报纸（阴性，-ung 结尾必阴性）", answer: "die Zeitung", clue: "-ung 后缀规律", note: "复数 die Zeitungen"}
+  - concept: german.case
+    kind: cloze
+    lang_check: true
+    score: 6
+    items:
+      - stem: "补全第四格（Akkusativ）定冠词：Ich sehe ___ Mann.（我看见那个男人。原形：der Mann）"
+        answer: ["den"]
+        explain: "阳性定冠词 der 在第四格（Akkusativ，直接宾语）中变为 den。"
+        hints: ["先看动词 sehen 支配第几格（Akkusativ）。", "阳性 der → Akkusativ 变为 den，阴性/中性不变。"]
+      - stem: "补全第三格（Dativ）定冠词：Ich helfe ___ Frau.（我帮助那位女士。原形：die Frau）"
+        answer: ["der"]
+        explain: "动词 helfen 固定支配第三格（Dativ），阴性定冠词 die 在 Dativ 中变为 der。"
+        hints: ["helfen 是高频 Dativ 动词。", "阴性 die 在 Dativ 变为 der。"]
+      - stem: "补全第三格（Dativ）介词搭配：Ich fahre mit ___ Zug.（我乘火车。原形：der Zug）"
+        answer: ["dem"]
+        explain: "介词 mit 永远支配第三格（Dativ），阳性 der → dem。"
+        hints: ["记住常见 Dativ 介词口诀：aus, bei, mit, nach, seit, von, zu。", "阳性/中性在 Dativ 均为 dem。"]
+      - stem: "补全第四格（Akkusativ）不定冠词：Er kauft ___ neuen Laptop.（他买了一台新笔记本。原形：der Laptop）"
+        answer: ["einen"]
+        explain: "kaufen 支配 Akkusativ，阳性不定冠词 ein 变为 einen。"
+        hints: ["kaufen 接直接宾语用第四格。", "阳性不定冠词在第四格加 -en。"]
+  - concept: german.verb
+    kind: cloze
+    lang_check: true
+    score: 5
+    items:
+      - stem: "动词变位（sprechen，你 du）：___ du Deutsch?（你会说德语吗？）"
+        answer: ["Sprichst", "sprichst"]
+        explain: "sprechen 属于 e→i 换音强变化动词，du 对应 sprichst。"
+        hints: ["sprechen 在 du / er,sie,es 时词干元音 e 变 i。"]
+      - stem: "动词变位（fahren，他 er）：Er ___ jeden Tag mit dem Bus.（他每天坐公交。）"
+        answer: ["fährt", "faehrt"]
+        explain: "fahren 在 du / er,sie,es 时 a→ä，故为 fährt（输入 faehrt 也可通过变音容错）。"
+        hints: ["fahren 属于 a→ä 变音强变化动词。"]
+      - stem: "动词第二位（V2）语序填空：Heute ___ ich nach Berlin.（今天我去柏林。动词：fahren）"
+        answer: ["fahre"]
+        explain: "时间状语 Heute 占第一位时，变位动词必须紧跟在第二位（V2），主语 ich 退至第三位。"
+        hints: ["德语陈述句铁律：变位动词永远在第二位置（V2）。"]
+  - concept: german.shadowing
+    kind: scenario
+    qtype: short
+    score: 10
+    items:
+      - stem: "用德语写出 2 句自我介绍（包含：你学什么专业 + 你每天用什么方法学德语），并检查每句动词是否在第二位（V2）。"
+        answer: "Ich studiere Künstliche Intelligenz. Jeden Tag höre ich einen deutschen Podcast und mache Shadowing."
+        rubric: ["每句陈述句变位动词严格位于第二位（V2）", "主语与动词人称变位一致", "名词首字母大写且冠词/格变化无明显错误"]
+        hints: ["注意德语所有名词首字母必须大写。", "如果第二句以时间状语 Jeden Tag 开头，动词要紧贴在它后面。"]

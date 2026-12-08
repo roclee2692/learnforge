@@ -1,0 +1,39 @@
+# 能力地图：章节 → 知识点 → 前置依赖
+# 章节顺序按谢希仁《计算机网络》第8版的常见教学顺序；拿到你的教材目录后（lf book toc cn）再对齐。
+chapters:
+  - id: cn.intro
+    name: 第1章 计算机网络概述
+    concepts:
+      - {id: cn.intro.model, name: 体系结构（OSI/TCP-IP 分层与协议）}
+      - {id: cn.intro.perf, name: 性能指标（带宽、时延、RTT、利用率）, prereq: [cn.intro.model]}
+  - id: cn.phy
+    name: 第2章 物理层
+    concepts:
+      - {id: cn.phy.encoding, name: 编码与调制（曼彻斯特、差分曼彻斯特、QAM）, prereq: [cn.intro.model]}
+      - {id: cn.phy.channel, name: 信道极限容量（奈氏准则与香农公式）, prereq: [cn.phy.encoding]}
+  - id: cn.dl
+    name: 第3章 数据链路层
+    concepts:
+      - {id: cn.dl.framing, name: 封装成帧与透明传输, prereq: [cn.intro.model]}
+      - {id: cn.dl.crc, name: CRC 循环冗余检验, prereq: [cn.dl.framing]}
+      - {id: cn.dl.window, name: 滑动窗口与信道利用率（停等/GBN/SR）, prereq: [cn.dl.framing, cn.intro.perf]}
+      - {id: cn.dl.mac, name: CSMA/CD 与以太网（争用期、最小帧长）, prereq: [cn.dl.framing]}
+  - id: cn.net
+    name: 第4章 网络层
+    concepts:
+      - {id: cn.net.ip, name: IP 地址与 CIDR, prereq: [cn.intro.model]}
+      - {id: cn.net.subnet, name: 子网划分与 VLSM, prereq: [cn.net.ip]}
+      - {id: cn.net.route, name: 路由算法（链路状态/距离向量）, prereq: [cn.net.ip]}
+      - {id: cn.net.protocols, name: ARP、ICMP、DHCP 与 NAT, prereq: [cn.net.ip]}
+  - id: cn.tp
+    name: 第5章 运输层
+    concepts:
+      - {id: cn.tp.udp, name: UDP 与 TCP 的服务模型, prereq: [cn.intro.model]}
+      - {id: cn.tp.tcp_conn, name: TCP 连接管理（三次握手、四次挥手）, prereq: [cn.tp.udp]}
+      - {id: cn.tp.tcp_reliable, name: TCP 可靠传输与流量控制, prereq: [cn.tp.tcp_conn, cn.dl.window]}
+      - {id: cn.tp.congestion, name: TCP 拥塞控制（慢开始/拥塞避免/快恢复）, prereq: [cn.tp.tcp_reliable]}
+  - id: cn.app
+    name: 第6章 应用层
+    concepts:
+      - {id: cn.app.dns, name: DNS 域名解析, prereq: [cn.tp.udp]}
+      - {id: cn.app.http, name: HTTP 与万维网, prereq: [cn.tp.tcp_conn]}

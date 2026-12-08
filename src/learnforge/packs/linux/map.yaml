@@ -1,0 +1,33 @@
+chapters:
+  - id: linux.core
+    name: 必须练成肌肉记忆的核心直觉
+    concepts:
+      - id: linux.perm
+        name: 文件权限、属主与软硬链接
+        tier: core
+        prereq: []
+      - id: linux.pipe
+        name: 标准流、管道与重定向
+        tier: core
+        prereq: []
+      - id: linux.proc
+        name: 进程、信号与端口占用排障
+        tier: core
+        prereq: [linux.pipe]
+      - id: linux.env
+        name: 环境变量、PATH 与 SSH 远程工作流
+        tier: core
+        prereq: [linux.perm]
+  - id: linux.lookup
+    name: 现学现卖（建索引不死背）
+    concepts:
+      - id: linux.awk_sed
+        name: awk/sed 复杂正则与一次性文本脚本
+        tier: lookup
+        prereq: [linux.pipe]
+        lookup_note: "知道存在即可，实际处理日志时查速查表或直接让 AI 生成后用 head 抽样验证。"
+      - id: linux.systemd
+        name: systemd Unit 配置与防火墙高级规则
+        tier: lookup
+        prereq: [linux.proc]
+        lookup_note: "部署服务时对照模板改写，重点记 systemctl status / journalctl -xe 排错入口。"

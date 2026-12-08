@@ -1,0 +1,21 @@
+source: estimate
+weights:
+  ds.linear.list: 2
+  ds.string.kmp: 7
+  ds.tree.basic: 3
+  ds.tree.avl: 8
+  ds.tree.rb: 8
+  ds.tree.btree: 8
+  ds.tree.huffman: 7
+  ds.graph.basic: 3
+  ds.graph.mst: 7
+  ds.graph.aoe: 7
+  ds.graph.shortest: 8
+  ds.graph.flow: 7
+  ds.sort.internal: 8
+types:
+  choice: 16
+  judge: 4
+  fill: 10
+  calc: 50
+  short: 20

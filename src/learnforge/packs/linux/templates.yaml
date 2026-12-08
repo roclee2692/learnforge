@@ -1,0 +1,54 @@
+templates:
+  - concept: linux.perm
+    kind: pair_drill
+    mode: choice
+    score: 4
+    stem: "Linux 权限与链接：{prompt}，最准确的做法或含义是？"
+    explain: "权限三位八进制分别对应 属主(u)/属组(g)/其他(o)，r=4, w=2, x=1。"
+    items:
+      - {prompt: "目录需要被普通用户 cd 进入但不想开放写权限", answer: "至少需要 r-x（5）权限，缺少 x 无法进入目录", clue: "目录的 x 位"}
+      - {prompt: "SSH 私钥文件 ~/.ssh/id_ed25519 防止被 SSH 客户端拒用", answer: "chmod 600（仅属主可读写，同组与其他无权）", clue: "私钥权限"}
+      - {prompt: "删除源文件后仍希望保留文件内容可读（同一文件系统内）", answer: "使用硬链接（ln src dst），共享同一 inode", clue: "硬链接 vs 软链接"}
+      - {prompt: "跨文件系统或给目录创建快捷方式", answer: "必须使用符号链接（ln -s target link）", clue: "软链接"}
+      - {prompt: "给脚本文件增加可执行权限（仅当前属主）", answer: "chmod u+x script.sh", clue: "属主执行位"}
+  - concept: linux.pipe
+    kind: scenario
+    qtype: calc
+    score: 6
+    items:
+      - stem: "写出一条 Linux 管道命令：在 app.log 中不区分大小写搜索包含 ERROR 的行，并通过管道统计匹配行数。"
+        answer: {cmd: "grep -i ERROR app.log | wc -l"}
+        check:
+          cmd:
+            fn: linux.check_command
+            args: {required_cmd: ["grep", "rg"], required_flags: ["-i"], required_args: ["error", "app.log"], pipe_stages: [["wc"]]}
+        explain: "使用 grep -i 忽略大小写匹配后，通过管道 `|` 交给 wc -l 统计行数。"
+        hints: ["先用 grep 配合忽略大小写选项搜索 app.log。", "再用管道 `|` 把输出送给 wc -l 计数。"]
+      - stem: "写出一条 Linux 命令：查看当前系统所有进程（BSD 风格常用参数 aux），并通过管道用 grep 过滤出包含 python 的行。"
+        answer: {cmd: "ps aux | grep python"}
+        check:
+          cmd:
+            fn: linux.check_command
+            args: {required_cmd: "ps", required_args: ["python"], pipe_stages: [["grep", "rg"]]}
+        explain: "ps aux 列出全系统进程，再用管道 grep python 快速定位目标进程。"
+        hints: ["列出所有进程常用 ps aux 或 ps -ef。", "通过 `|` 连接 grep python 过滤。"]
+  - concept: linux.proc
+    kind: pair_drill
+    mode: choice
+    score: 5
+    stem: "线上排障场景：{prompt}，首选命令或信号是？"
+    items:
+      - {prompt: "优雅通知进程保存状态并退出（默认 kill 信号）", answer: "SIGTERM (15)", clue: "可被捕获清理"}
+      - {prompt: "进程彻底僵死、SIGTERM 无效时强制立刻终止", answer: "SIGKILL (9)", clue: "内核直接杀死"}
+      - {prompt: "查看本机 8080 端口正被哪个进程监听占用", answer: "lsof -i :8080 或 ss -tulpn | grep 8080", clue: "端口归属"}
+      - {prompt: "把前台耗时任务暂停并转入后台继续运行", answer: "Ctrl+Z 后执行 bg（或启动时末尾加 &）", clue: "作业控制"}
+  - concept: linux.env
+    kind: pair_drill
+    mode: choice
+    score: 4
+    stem: "环境与远程工作流：{prompt}，正确做法是？"
+    items:
+      - {prompt: "确认当前 Shell 实际调用的是哪一个 python3 可执行文件", answer: "which python3 或 command -v python3", clue: "PATH 查找"}
+      - {prompt: "让 ~/.local/bin 优先级高于系统默认目录并导出给子进程", answer: "export PATH=\"$HOME/.local/bin:$PATH\"", clue: "前置拼接 PATH"}
+      - {prompt: "把远程服务器的 8765 端口安全映射到本地 8765 端口访问", answer: "ssh -L 8765:127.0.0.1:8765 user@host", clue: "本地端口转发"}
+      - {prompt: "断开 SSH 连接后仍保持远程训练任务不中断", answer: "在 tmux / screen 会话中运行（或使用 nohup）", clue: "防 SIGHUP 断开"}
