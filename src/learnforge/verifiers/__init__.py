@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import inspect
 
+from .. import sandbox as _sandbox
 from . import cn_algos, co_algos, compiler_algos, db_algos, db_sql, ds_algos, general_algos, os_algos
 
 REGISTRY: dict = {**os_algos.REGISTRY, **db_algos.REGISTRY, **db_sql.REGISTRY,
                   **cn_algos.REGISTRY, **co_algos.REGISTRY, **compiler_algos.REGISTRY,
-                  **ds_algos.REGISTRY, **general_algos.REGISTRY}
+                  **ds_algos.REGISTRY, **general_algos.REGISTRY,
+                  "sandbox.check_python": _sandbox.run_python_check,
+                  "sandbox.check_shell": _sandbox.run_shell_check}
 
 
 def get(name: str):

@@ -65,6 +65,16 @@ def cmd_init_data(a):
     for d in ("packs", "bank"):
         (root / d).mkdir(exist_ok=True)
     installed = [] if a.no_packs else install_packs(root, a.packs.split(",") if a.packs else None)
+    # v2.0：新仓库直接写入 schema 版本并初始化派生索引
+    from . import migrate as migration
+    from .index_store import IndexStore
+    set_yaml_key(root / MARKER, "schema_version", migration.SCHEMA_VERSION)
+    sp = migration.schema_path(root)
+    sp.parent.mkdir(parents=True, exist_ok=True)
+    sp.write_text(json.dumps({"schema_version": migration.SCHEMA_VERSION,
+                              "migrated_at": stamp(), "migrated_by": "learnforge-init"},
+                             ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    IndexStore(root).sync()
     register(root)
     emit({"data": str(root), "registered": True, "packs_installed": installed},
          lambda o: print(f"数据仓库就绪：{o['data']}" + (f"；装入学科包 {', '.join(installed)}" if installed else "")))
@@ -590,6 +600,11 @@ def cmd_skill(a):
             raise LFError("rollback 需要技能 ID 与 --version")
         emit(human_skill.rollback_skill(data, a.pack, a.skill_id, a.version))
         return
+    if a.action == "ab":
+        from . import service
+        r = service.skill_ab_tool(data, a.pack, seed=a.seed)
+        emit(r, lambda o: print(r["text"]))
+        return
     recs = _read_records(a.file)
     if len(recs) != 1:
         raise LFError("该操作一次只接收一条 JSON 记录")
@@ -601,6 +616,7 @@ def cmd_skill(a):
         if not a.skill_id:
             raise LFError("feedback 需要技能 ID")
         emit(human_skill.record_skill_outcome(data, a.pack, a.skill_id, recs[0]))
+
 
 
 def cmd_notebooklm(a):
@@ -700,12 +716,173 @@ def cmd_selftest(a):
             if not v:
                 print(f"  ✗ {k}")
         print(f"盲测防绕过：{'通过' if o['holdout_guard'] else '失败'}")
+        v2 = o.get("v2") or {}
+        print("v2 不变量：" + ("全部通过" if all(v2.values()) else "存在失败：" + "、".join(k for k, v in v2.items() if not v)))
         for p, pr in o["packs"].items():
             print(f"  [{p}] 结构{'✓' if pr['structure'] else '✗'} 种子{pr['n_seed']}题 验算{'✓' if pr['seed_verify'] else '✗'} DAG{'✓' if pr['dag_acyclic'] else '✗'}")
         print("总体：" + ("通过" if o["all_passed"] else "失败"))
     emit(r, human)
     if not r["all_passed"]:
         sys.exit(1)
+
+
+def cmd_migrate(a):
+    from . import migrate as migration
+    r = migration.migrate(Path(a.dir).expanduser() if a.dir else Data().root,
+                          dry_run=a.dry_run, backup=a.backup)
+    def human(o):
+        print(("迁移预检" if o["dry_run"] else "迁移完成") +
+              f"：v{o['from_version']} → v{o['to_version']}；经验 {o['experiences_updated']}/{o['experiences_scanned']} 条补齐审计字段")
+        if o.get("backup_dir"):
+            print(f"备份：{o['backup_dir']}")
+        if o.get("index"):
+            print(f"索引：{o['index']['files']} 个文件，追加 {o['index']['appended_lines']} 行，重建 {o['index']['rebuilt_files']} 个")
+    emit(r, human)
+
+
+def cmd_repair_jsonl(a):
+    from .store import repair_jsonl
+    target = Path(a.path).expanduser()
+    if not target.is_absolute():
+        target = Data().root / target
+    r = repair_jsonl(target, dry_run=not a.write)
+    def human(o):
+        print(("只读预检" if o["dry_run"] else "修复完成") + f"：{o['path']}")
+        print(f"总行 {o['total_lines']}，合法 {o['valid_lines']}，隔离 {o['invalid_lines']}")
+        for k, v in o["issues"].items():
+            if v:
+                print(f"  {k}: {v}")
+        if o.get("quarantine_path"):
+            print(f"隔离文件：{o['quarantine_path']}")
+    emit(r, human)
+
+
+def _json_payload(path: str | None) -> object:
+    if path and path != "-":
+        raw = Path(path).read_text(encoding="utf-8")
+    else:
+        raw = sys.stdin.read()
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as e:
+        raise LFError(f"输入不是合法 JSON：{e}") from e
+
+
+def cmd_briefing(a):
+    from . import service
+    data = Data()
+    r = service.briefing(data, a.pack, max_chars=a.max_chars)
+    emit(r, lambda o: print(r["text"]))
+
+
+def cmd_log_session(a):
+    from . import service
+    data = Data()
+    payload = _json_payload(a.file)
+    if isinstance(payload, list):
+        payload = {"answers": payload}
+    if not isinstance(payload, dict):
+        raise LFError("log-session 输入必须是会话对象或作答列表")
+    if a.pack:
+        payload["pack"] = a.pack
+    if a.skill_id:
+        payload["skill_id"] = a.skill_id
+    if a.idempotency_key:
+        payload["idempotency_key"] = a.idempotency_key
+    if a.rubric:
+        try:
+            payload["rubric_scores"] = json.loads(a.rubric)
+        except json.JSONDecodeError as e:
+            raise LFError(f"--rubric 不是合法 JSON：{e}") from e
+    r = service.log_session(data, payload.pop("answers", None), **payload)
+    emit(r, lambda o: print(r["text"]))
+
+
+def cmd_chunk(a):
+    from . import chunks, service
+    data = Data()
+    if a.action == "add":
+        if a.card:
+            try:
+                card = json.loads(a.card)
+            except json.JSONDecodeError as e:
+                raise LFError(f"--card 不是合法 JSON：{e}") from e
+        else:
+            card = _json_payload(a.file)
+            if isinstance(card, list) and len(card) == 1:
+                card = card[0]
+        if not isinstance(card, dict):
+            raise LFError("chunk add 需要一张 JSON 语块卡对象")
+        r = service.chunk_add(data, a.pack, card)
+    elif a.action == "list":
+        cards = chunks.list_chunks(data, a.pack)
+        text = f"{a.pack} 共 {len(cards)} 张语块卡：" + "、".join(c["id"] for c in cards)
+        r = {"text": text, "data": {"pack": a.pack, "chunks": cards}}
+    elif a.action == "review":
+        r = service.chunk_review(data, a.pack, count=a.count)
+    else:
+        if not a.chunk_id:
+            raise LFError("chunk grade 需要 chunk_id")
+        if a.rating is None:
+            raise LFError("chunk grade 需要 --rating 1..4")
+        r = service.chunk_grade(data, a.pack, a.chunk_id, a.rating,
+                                idempotency_key=a.idempotency_key)
+    emit(r, lambda o: print(r["text"]))
+
+
+def cmd_doctor(a):
+    from . import doctor
+    data = Data()
+    r = doctor.doctor_tool(data, a.pack)
+    emit(r, lambda o: print(r["text"]))
+
+
+def cmd_diag(a):
+    from . import service
+    r = service.diagnostics_tool(Data(), a.pack, window=a.window)
+    emit(r, lambda o: print(r["text"]))
+
+
+def cmd_audit_sources(a):
+    from . import service
+    r = service.provenance_audit_tool(Data(), a.pack)
+    emit(r, lambda o: print(r["text"]))
+
+
+def cmd_sandbox(a):
+    from . import service
+    data = Data()
+    payload = {}
+    if a.file or (not a.code and not a.command):
+        raw = _json_payload(a.file)
+        if isinstance(raw, dict):
+            payload = raw
+        else:
+            raise LFError("sandbox 输入必须是 JSON 对象")
+    if a.code:
+        payload["code"] = a.code
+    if a.command:
+        payload["command"] = a.command
+    if a.cases:
+        try:
+            payload["test_cases"] = json.loads(a.cases)
+        except json.JSONDecodeError as e:
+            raise LFError(f"--cases 不是合法 JSON：{e}") from e
+    if a.fixtures:
+        try:
+            payload["fixture_files"] = json.loads(a.fixtures)
+        except json.JSONDecodeError as e:
+            raise LFError(f"--fixtures 不是合法 JSON：{e}") from e
+    if a.expected is not None:
+        payload["expected_stdout"] = a.expected
+    if a.timeout is not None:
+        payload["timeout_s"] = a.timeout
+    if a.max_output is not None:
+        payload["max_output_bytes"] = a.max_output
+    if a.max_mem is not None:
+        payload["max_mem_mb"] = a.max_mem
+    r = service.sandbox_verify_tool(data, a.kind, **payload)
+    emit(r, lambda o: print(r["text"]))
 
 
 def build() -> argparse.ArgumentParser:
@@ -856,13 +1033,14 @@ def build() -> argparse.ArgumentParser:
     s.add_argument("--with-answers", action="store_true", help="输出答案与解析（仅备课用）")
     s.set_defaults(fn=cmd_gen)
 
-    s = sub.add_parser("skill", help="Human Skill：add-exp / compile / feedback / rollback / plan")
-    s.add_argument("action", choices=["add-exp", "compile", "feedback", "rollback", "plan"])
+    s = sub.add_parser("skill", help="Human Skill：add-exp / compile / feedback / rollback / plan / ab")
+    s.add_argument("action", choices=["add-exp", "compile", "feedback", "rollback", "plan", "ab"])
     s.add_argument("pack")
     s.add_argument("skill_id", nargs="?")
     s.add_argument("--file", help="JSON 记录文件（默认读 stdin）")
     s.add_argument("--version", type=int, help="rollback 的目标历史版本")
     s.add_argument("--minutes", type=int, default=60, help="plan 的时间预算")
+    s.add_argument("--seed", type=int, default=42, help="ab：确定性 Bootstrap 种子")
     s.set_defaults(fn=cmd_skill)
 
     s = sub.add_parser("notebooklm", help="Google NotebookLM 可插拔离线适配：export / import / status")
@@ -902,6 +1080,67 @@ def build() -> argparse.ArgumentParser:
     s.add_argument("tier", choices=["core", "exam_only", "lookup"])
     s.add_argument("--note", help="lookup 现查速查备注")
     s.set_defaults(fn=cmd_tier)
+
+    s = sub.add_parser("migrate", help="无损迁移 v1.1 数据仓库到 v2.0 schema（幂等）")
+    s.add_argument("dir", nargs="?", help="数据仓库目录（默认按 LF_DATA 查找）")
+    s.add_argument("--dry-run", action="store_true", help="只预检不写盘")
+    s.add_argument("--backup", action="store_true", help="迁移前备份纯文本数据")
+    s.set_defaults(fn=cmd_migrate)
+
+    s = sub.add_parser("repair-jsonl", help="隔离修复损坏 JSONL（BOM/NUL/截断/非法行）")
+    s.add_argument("path")
+    s.add_argument("--write", action="store_true", help="真正修复（默认 dry-run 严格只读）")
+    s.set_defaults(fn=cmd_repair_jsonl)
+
+    s = sub.add_parser("briefing", help="≤300 字零上下文交接简报（目标/底线/错因/技能/语块/来源）")
+    s.add_argument("--pack")
+    s.add_argument("--max-chars", type=int, default=300)
+    s.set_defaults(fn=cmd_briefing)
+
+    s = sub.add_parser("log-session", help="一次提交多题并判分记账（支持幂等键/技能/多维 rubric）")
+    s.add_argument("--file", help="会话 JSON 文件（默认 stdin）")
+    s.add_argument("--pack")
+    s.add_argument("--skill-id")
+    s.add_argument("--rubric", help="顶层 rubric_scores JSON，例如 {\"FC\":6,\"LR\":5}")
+    s.add_argument("--idempotency-key")
+    s.set_defaults(fn=cmd_log_session)
+
+    s = sub.add_parser("chunk", help="语块卡：add / list / review / grade")
+    s.add_argument("action", choices=["add", "list", "review", "grade"])
+    s.add_argument("pack")
+    s.add_argument("chunk_id", nargs="?")
+    s.add_argument("--file", help="add：语块卡 JSON（默认 stdin）")
+    s.add_argument("--card", help="add：内联 JSON")
+    s.add_argument("--count", type=int, default=10, help="review：取卡数量")
+    s.add_argument("--rating", type=int, help="grade：1~4")
+    s.add_argument("--idempotency-key")
+    s.set_defaults(fn=cmd_chunk)
+
+    s = sub.add_parser("doctor", help="数据仓库运行体检（schema/索引/来源/沙箱/语块/holdout）")
+    s.add_argument("pack", nargs="?", help="只检查某学科包（默认全部）")
+    s.set_defaults(fn=cmd_doctor)
+
+    s = sub.add_parser("diag", help="去偏波动体检 + 多维 Rubric + 技能 A/B")
+    s.add_argument("pack")
+    s.add_argument("--window", type=int, default=5)
+    s.set_defaults(fn=cmd_diag)
+
+    s = sub.add_parser("audit-sources", help="来源硬审计与反证冲突图谱")
+    s.add_argument("pack")
+    s.set_defaults(fn=cmd_audit_sources)
+
+    s = sub.add_parser("sandbox", help="受限沙箱：python / shell")
+    s.add_argument("kind", choices=["python", "shell"])
+    s.add_argument("--file", help="参数 JSON（默认 stdin）")
+    s.add_argument("--code")
+    s.add_argument("--command")
+    s.add_argument("--cases", help="python：test_cases JSON")
+    s.add_argument("--fixtures", help="shell：fixture_files JSON")
+    s.add_argument("--expected", help="shell：expected_stdout")
+    s.add_argument("--timeout", type=float)
+    s.add_argument("--max-output", type=int)
+    s.add_argument("--max-mem", type=int)
+    s.set_defaults(fn=cmd_sandbox)
 
     s = sub.add_parser("selftest", help="全库 6 科只读形式化性质自检")
     s.add_argument("--pack", help="只检某学科包")

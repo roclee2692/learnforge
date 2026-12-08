@@ -149,12 +149,77 @@ def _holdout_guard():
             return True
 
 
+def _v2_invariants():
+    """v2.0 不变量：契约模块、来源降级、语块挖空、沙箱隔离、事务存储、SSE、Web 安全头。"""
+    from . import __version__, chunks, events, migrate, provenance, sandbox, store, verifiers, web
+    checks = {}
+    try:
+        checks["version_2"] = str(__version__).startswith("2.")
+        r = provenance.enforce_evidence_policy({
+            "title": "课程软文", "summary": "限时优惠", "source": "x", "kind": "method",
+            "evidence_level": "high", "applicability": "通用", "source_type": "official",
+            "raw_url": "https://udemy.com/course/x"})
+        checks["provenance_commercial_cap"] = (r["source_type"] == "commercial"
+                                                and r["evidence_level"] == "anecdotal"
+                                                and r.get("downgraded") is True)
+        r2 = provenance.enforce_evidence_policy({
+            "title": "官方", "summary": "s", "source": "x", "kind": "method",
+            "evidence_level": "high", "applicability": "通用", "source_type": "official",
+            "raw_url": "https://example.org/doc",
+            "verbatim_quote": "This is a verbatim quote over twelve characters.",
+            "retrieved_at": "2026-01-02T03:04:05Z", "verified_original": True})
+        checks["provenance_valid_official"] = (r2["verified_original"]
+                                               and r2["evidence_level"] == "high")
+        card = {"id": "selftest-1", "sentence": "Er fährt mit dem Fahrrad.",
+                "chunk": "fährt", "lang": "de", "article": "", "plural": "",
+                "case_hint": "V2", "concepts": []}
+        q1 = chunks.chunk_to_cloze_question(card)
+        q2 = chunks.chunk_to_cloze_question(card)
+        checks["chunk_cloze_deterministic"] = q1 == q2 and "____" in q1["stem"]
+        checks["lang_umlaut"] = bool(verifiers.get("lang.check_cloze")("faehrt", ["fährt"])["correct"])
+        py = sandbox.run_python_check("def f(x):\n    return x + 1\n",
+                                      [{"fn": "f", "args": [1], "expected": 2}], timeout_s=1.0)
+        checks["sandbox_python"] = bool(py["correct"])
+        pyb = sandbox.run_python_check("import os\n", [], timeout_s=1.0)
+        checks["sandbox_python_block"] = pyb["blocked_reason"] is not None
+        sh = sandbox.run_shell_check("cat a.txt", {"a.txt": "ok\n"}, "ok", timeout_s=1.0)
+        checks["sandbox_shell"] = bool(sh["correct"])
+        shb = sandbox.run_shell_check("cat /etc/passwd", {}, "", timeout_s=1.0)
+        checks["sandbox_shell_block"] = shb["blocked_reason"] is not None
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "learnforge.yaml").write_text("x: 1\n", encoding="utf-8")
+            (root / "ledger").mkdir()
+            p1 = root / "ledger" / "x.jsonl"
+            e1 = store.write_with_etag(p1, "a: 1\n", None)
+            checks["etag_deterministic"] = e1 == store.compute_etag(p1)
+            p2 = root / "ledger" / "y.jsonl"
+            a = store.append_jsonl(p2, {"n": 1}, idempotency_key="k")
+            b = store.append_jsonl(p2, {"n": 1}, idempotency_key="k")
+            checks["idempotent_append"] = a == b and len(store.read_jsonl(p2)) == 1
+            broken = root / "ledger" / "broken.jsonl"
+            broken.write_bytes(b'{"ok":1}\n\x00bad\n')
+            rep = store.repair_jsonl(broken, dry_run=True)
+            checks["repair_dry_run"] = (not rep["written"]) and broken.read_bytes().endswith(b"bad\n")
+            ev = events.publish(root, "selftest", {"ok": True})
+            got, _ = events.read_since(root, ev["id"] - 1)
+            checks["events_ring"] = any(x["id"] == ev["id"] for x in got)
+        checks["web_security_headers"] = ("default-src 'self'" in web.CSP
+                                          and web.MAX_BODY_BYTES > 0)
+        checks["schema_version_2"] = migrate.SCHEMA_VERSION == 2
+    except Exception:
+        checks.setdefault("v2_exception", False)
+        checks["v2_exception"] = False
+    return checks
+
+
 def run_selftest(data=None, pack=None, seed=0):
-    """只读自检。返回 {operators, holdout_guard, packs, all_passed}。"""
+    """只读自检。返回 {operators, holdout_guard, v2, packs, all_passed}。"""
     from .grade import verify
     report = {"seed": seed}
     report["operators"] = _operator_invariants(seed)
     report["holdout_guard"] = _holdout_guard()
+    report["v2"] = _v2_invariants()
     packs_report = {}
     if data is not None:
         packs = [pack] if pack else data.packs()
@@ -187,5 +252,6 @@ def run_selftest(data=None, pack=None, seed=0):
     report["packs"] = packs_report
     op_ok = all(report["operators"].values())
     pack_ok = all(pr["structure"] and pr["seed_verify"] and pr["dag_acyclic"] for pr in packs_report.values()) if packs_report else True
-    report["all_passed"] = op_ok and report["holdout_guard"] and pack_ok
+    v2_ok = all(report["v2"].values())
+    report["all_passed"] = op_ok and report["holdout_guard"] and v2_ok and pack_ok
     return report

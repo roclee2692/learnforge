@@ -220,6 +220,13 @@ def gather_resource(data: Data, pack: str, item: dict) -> dict:
         "uri": str(item.get("uri", "")).strip(),
         "stage": item.get("stage", "raw"),
         "tags": item.get("tags", []),
+        "source_type": item.get("source_type", "personal_note"),
+        "raw_url": str(item.get("raw_url") or item.get("uri") or "").strip(),
+        "verbatim_quote": str(item.get("verbatim_quote", "")).strip(),
+        "retrieved_at": str(item.get("retrieved_at", "")).strip(),
+        "verified_original": item.get("verified_original") is True,
+        "applicability_conditions": item.get("applicability_conditions", []),
+        "counter_evidence": item.get("counter_evidence", []),
     }
     # 去重：同 pack 下相同 URI（非空）或相同归一化标题不重复写入
     existing = human_skill.experiences(data, pack)
@@ -318,6 +325,8 @@ def distill_funnel(
     total = len(all_items)
     kept = len(keep_core) + len(pitfalls)
     ratio = round(1.0 - (kept / total), 4) if total else 0.0
+    from . import provenance
+    audit = provenance.audit_pack_provenance(data, pack)
     return {
         "pack": pack,
         "min_evidence": min_evidence,
@@ -331,4 +340,6 @@ def distill_funnel(
         "pitfalls": pitfalls,
         "multimodal_playlist": multimodal_playlist,
         "dropped_noise": dropped_noise,
+        "conflicts": audit["conflict_groups"],
+        "audit_summary": provenance.audit_summary(audit),
     }

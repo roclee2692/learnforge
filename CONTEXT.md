@@ -79,4 +79,4 @@
 | 自带学科包与诊断卷 | `src/learnforge/packs/` |
 | 技能 | `skills/` |
 | 桌面扩展包源文件 | `packaging/mcpb/` |
-| 作者本人的数据仓库（不进本仓库） | `/Users/raelon/Drives/D-DevWorkspace/01-活跃项目/07-算法学习与教育/learnforge-data` |
+| 作者本人的数据仓库（不进本仓库） | `../learnforge-data（本地数据仓库示例路径）` |

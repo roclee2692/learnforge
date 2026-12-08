@@ -90,3 +90,123 @@
 | 38 | `web.py` 明文 `api_key` 回退与畸形 JSON 未捕获（SEC-04 / E2E-04） | `call_llm` 允许回退配置中的明文 `api_key`；非法 JSON 请求体未捕获导致连接中断 | 剥离并禁止配置文件明文 `api_key`（仅读环境变量）；统一校验请求体并返回 HTTP 400 JSON 错误 | `test_three_terminals.ThreeTerminalsTests.test_web_rejects_plaintext_api_key_in_config` / `test_cli_mcp_web_restart_consistency` |
 | 39 | `mcp_server.py` 测试环境自动拉起后台 Web 与日志污染 | 每次出题尝试后台 `Popen` `lf serve` 易串库/留孤儿进程；写死 `~/.config/learnforge/mcp.log` | 增加 `LF_MCP_NO_WEB=1` / `LF_MCP_NO_LOG=1` 与 `Server(auto_web=False)` 开关；`grade_subjective` 满分自动关闭未订正错题 | `test_three_terminals.ThreeTerminalsTests.test_cli_mcp_web_restart_consistency` |
 | 40 | 新增 Google NotebookLM 可插拔离线适配层与三端闭环 | 缺少离线知识包导出、研读洞见回流与三端工具接入 | 新增 `notebooklm.py`、`lf notebooklm`、13 个共享 MCP/Web 工具与默认纯白 `#FFFFFF` 四标签网页端 | `test_notebooklm.py`、`test_three_terminals.py` |
+
+---
+
+# v2.0 缺陷审计与修复清单（Stage 0–7 实测）
+
+只记录真实运行中暴露并修复的问题；每条含根因、修复和回归定位。
+
+## 一、存储 / 索引 / 迁移
+
+| # | 缺陷 | 根因 | 修复 | 回归 |
+|---|---|---|---|---|
+| 101 | 增量索引追加后仍返回旧结果 | `_sync_one` 用数据库里旧的 `size` 与 `indexed_bytes` 比较（两者恒等），文件增长被误判 unchanged | 改用当前 `st.st_size` 与 `indexed_bytes` 比较；截断/等长重写走指纹重建 | test_stage0_storage.IncrementalIndexTests |
+| 102 | 增量行 offset 计算错误 | `indexed_bytes + pos - (nl+1-pos)` 重复计数 | 显式记录 `start`，offset=`indexed_bytes+start` | 同上（逐值对拍） |
+| 103 | 追加 100 行后增量索引统计为 0 | 与 #101 同源；`appended_lines` 分支不可达 | 同上 | 同上 |
+| 104 | 每次追加都重读整个已索引前缀 | 指纹按完整 prefix 计算 | 头尾各读 4KiB 的 `_fingerprint_file` | 性能报告 overview/AB 冷路径 |
+| 105 | 迁移二次运行仍报告非当前 | `already_current` 末尾被无条件置 False | 保留幂等判定 | test_stage0_storage.MigrateTests |
+| 106 | 索引 schema 升级后旧库无 `attempt_fields` | 未校验 `PRAGMA user_version` | `SCHEMA_VERSION=2`，版本不符自动删除派生库重建 | test_stage7_perf 冷路径 |
+| 107 | pack/map/bank 热缓存遇 YAML 日期崩溃 | 派生 JSON 缓存 `json.dumps` 不支持 `datetime.date` | `default=str`；`exam_date` 仍按 ISO 字符串消费 | test_stage5/6/7 回归 |
+
+## 二、来源审计 / NotebookLM
+
+| # | 缺陷 | 根因 | 修复 | 回归 |
+|---|---|---|---|---|
+| 108 | 证据等级映射抛 TypeError | 用元组 `EVIDENCE_LEVELS[字符串]` 索引 | `RANK_LEVEL` 映射表 | test_stage1_provenance 全部 |
+| 109 | 个人笔记 high 未写降级原因 | `personal_note` 封顶只改 rank 未记录 reason | 追加 `personal_note_cap` | test_stage1_provenance |
+| 110 | NotebookLM manifest 泄露测试密钥 | 冲突图谱 claim 原样进入 manifest JSON，只有 Markdown 走 `_redact` | 递归 `_redact_obj` 处理结构化 provenance | test_notebooklm 基线 + test_stage1 |
+| 111 | 导出审计文档缺“反例边界”标签 | 使用“反证：”字样 | 改为“反例边界：”并保留全部反证 | test_stage1 |
+| 112 | check-only 题无法验算 | `grade.verify` 在无 `verify` 字段时直接返回 ok=None，忽略 `check` | 有 `check` 时继续逐项验算 | test_stage3_language_chunks |
+
+## 三、诊断 / A/B
+
+| # | 缺陷 | 根因 | 修复 | 回归 |
+|---|---|---|---|---|
+| 113 | fake_rise/fake_drop 无法触发 | 用蓝图权重加权难度判断题材结构，volume 偏移被抵消 | 改用实际作答量加权平均难度 | test_stage2_diagnostics_ab |
+| 114 | 盲测校准始终 insufficient | 把 JSONL 当作单个 JSON 数组 `json.loads` | 恢复 `read_jsonl(ledger/holdout.jsonl)` | test_stage2 校准用例 |
+| 115 | 同题大量重复作答时 A/B 秒级卡顿 | `_fsrs_retention` 对每个 base 线性扫描全部 later，O(n²) | 按日期 `bisect` 定位 5–9 / 13–15 天窗口首条 | 性能 delta 路径 |
+| 116 | Bootstrap 冷路径 >100ms | 每层每轮 `random.choices(k=n)` 重采样数万次 | 小层枚举精确非参数分布；大层正态近似；B=200 | reports/perf_stage7.json |
+| 117 | 预测分依赖 mastery 全量重算 | 校准调用 `model.stats`，10k 作答重复 FSRS+写 mastery.json | `_predicted_score` 同口径快速计算 | 同上 |
+
+## 四、沙箱
+
+| # | 缺陷 | 根因 | 修复 | 回归 |
+|---|---|---|---|---|
+| 118 | `import math` 在沙箱内失败 | 受限 builtins 缺少 `__import__` | 受控 `_safe_import` + 模块代理 | test_stage4/redteam |
+| 119 | `collections.abc._sys` 可触达内省链 | 只拦双下划线属性 | 导入返回只含公开非模块属性的 `SimpleNamespace` 代理 | test_stage4/redteam |
+| 120 | Shell 首进程 preexec 失败 | `start_new_session=True` 已 setsid，preexec 再次 setsid 报 EPERM | 移除 preexec 中的 setsid | test_stage4 Shell 全部 |
+| 121 | 内存炸弹未标记 memory_limit | MemoryError 发生在 exec 阶段而非用例阶段 | fatal `MemoryError` 同样标记 | test_stage4/redteam |
+| 122 | Shell 管道内 `a|b` 可绕过 | 只按 token `"|"` 切分 | 拒绝参数中的任何 `|` | test_stage4 |
+
+## 五、MCP / REST / SSE / 前端
+
+| # | 缺陷 | 根因 | 修复 | 回归 |
+|---|---|---|---|---|
+| 123 | `skill ab` CLI 永远报“只接收一条 JSON” | `ab` 分支在 `_read_records` 之后 | 提前分发 | test_stage5 |
+| 124 | SSE 连接显示“重连中”但实际正常 | 服务端事件名 `error` 触发浏览器 EventSource 原生 `onerror`；旧事件文件亦然 | 新事件改名 `error_log`，SSE 输出层兼容映射旧事件 | test_stage6 真实 Chromium |
+| 125 | SSE 20 路断连泄漏 20 个 FD | 下行空闲时不写数据，永远发现不了客户端断开 | 每 200ms `select + recv(MSG_PEEK)` 主动探测 | test_stage6 / redteam |
+| 126 | Chromium 下 `wait_for_function` 被 CSP 拦截 | 字符串形式被当作 eval | 测试改用函数形式（真实交互代码无 eval） | test_stage6 浏览器 |
+| 127 | 工作台无 favicon 产生 console.error | 未处理 `/favicon.ico` | 返回 204 | test_stage6 0 console.error |
+| 128 | 工作台主题按钮双监听 | `initTheme` 与 `init` 各绑定一次 | 只保留一处 | test_stage6 主题持久化 |
+| 129 | `/api/diagnostics` 忽略 window 参数 | 路由未解析 query | 解析并透传 `window` | 工作台时间窗切换 |
+
+## 六、性能优化（不改判分口径）
+
+- 文件签名缓存：`Data.pack/concept_map/bank`；派生磁盘 `.v2_meta.json` / `.v2_bank.json`。
+- `chunks.list_chunks/_events/review_chunks` 签名缓存，消除 500 卡 × 每次 YAML 解析（overview 2356ms → 19ms Warm）。
+- SQLite `attempt_fields` 紧凑投影 + `q LIKE 'pack-%'` 过滤；诊断不再解析 10k 条完整 JSON。
+- 行级 + 轨迹/Rubric/A/B 结果缓存，按文件 size/mtime_ns 失效，跨进程写入自动感知。
+- 分层 Bootstrap 精确枚举/正态近似；bisect 保持率；overview 用索引行计数替代题库全量解析。
+- 未新增任何第三方依赖；所有派生缓存可删除并从 JSONL/YAML 重建。
+
+---
+
+# v2.0.1 生产级硬化缺陷审计（Stage 8–12 实测）
+
+只记录真实命令/测试中暴露并修复的问题；每条含根因、修复方式与回归定位。
+
+## 一、变异、模糊与存储
+
+| # | 缺陷 | 根因 | 修复 | 回归 |
+|---|---|---|---|---|
+| 201 | 校准 `ok` 死区未被测试覆盖（D07 变异体存活） | 只测了过自信/欠自信，未构造预测与盲测差值落在 ±15 分内的样本 | 补 `calibration_alert.status == "ok"` 的精确断言 | test_stage2_diagnostics_ab.test_calibration_over_and_underconfident |
+| 202 | 缺失 YAML 默认值路径未被测试覆盖（T07 变异体存活） | 未覆盖缺失文件/默认值/缺失 pack 的边界 | 补 `StoreBoundaryTests` 缺失 YAML、默认值与缺失 pack 用例 | test_stage0_storage.StoreBoundaryTests |
+| 203 | 个人笔记的本地路径可绕过 holdout/穿越前置检查 | 只在非 personal_note 来源上执行本地源校验 | 任何来源只要 `verified_original` 指向本地路径，先做穿越/holdout 检查，命中即强制 `verified_original=False` | test_stage8_mutation_fuzz 属性测试 |
+| 204 | PyYAML 默认块序列缩进无法被回退解析器读取 | `_yaml_fallback._parse_map/_parse_seq` 只接受比父键更深的子块；PyYAML `safe_dump` 会把 `chapters:` 下序列项输出到与键同级，回退模式读成 `chapters: None` | 允许子块序列与父键同缩进，并修正嵌套序列/后续键判断 | test_stage12_yaml_interop；Stage 9 fallback 混沌测试 |
+
+## 二、并发、SSE 与 Web 工作台
+
+| # | 缺陷 | 根因 | 修复 | 回归 |
+|---|---|---|---|---|
+| 205 | 万级混合读写下 diagnostics/overview P99 达 2.2s/2.8s | 每次请求都全量重算轨迹/来源；读路径与写路径争抢 | 短 TTL 单飞缓存 + stale-while-revalidate；UI SSE 热更新用 `?fresh=1` 同步刷新 | test_stage9_chaos_concurrency；reports/chaos_concurrency.json |
+| 206 | `hidden` 帮助弹层覆盖全页并拦截所有点击 | `.modal-backdrop { display:grid }` 覆盖了 `hidden` 的浏览器默认隐藏规则 | 全局 `[hidden] { display:none !important; }`，仅显式打开时显示 | test_stage11_browser_e2e |
+| 207 | 初始页面加载不恢复 localStorage 作答草稿 | `loadPacks` 选择学科后未调用 `loadDraft()`，只有手工切换学科才载入 | 选中学科后立即载入草稿 | test_stage11_browser_e2e 旅程 B |
+| 208 | 双击交卷可能生成两个不同的 Idempotency-Key | 每次点击 submit 都重新 `uuid()`，第二次请求绕过幂等 | 以 `(pack, answers)` 签名复用待提交 key + submitting 防连点 + 按钮禁用 | test_stage11_browser_e2e 旅程 B |
+| 209 | 真实 412 后错误状态被 `applyTiers` 覆盖 | catch 先写状态，随后 applyTiers 重写为“已加载 ETag” | 刷新 ETag 后再写回 412 失败状态，允许用户二次保存 | test_stage11_browser_e2e 旅程 C |
+| 210 | `lf chunk add --card` 在非交互环境挂起 | 先调用 `_json_payload(a.file)` 读 stdin，之后才检查 `--card` | `--card` 分支优先解析内联 JSON，不读 stdin | test_stage11_browser_e2e 旅程 D |
+| 211 | 看板缺少校准图、A/B 列表不显示 winner/inconclusive | UI 只渲染趋势/错因/Rubric；A/B 只显示 lifecycle/p 值 | 新增预测/盲测双柱校准 SVG；A/B 行显式输出 conclusion | test_stage11_browser_e2e 旅程 A/C |
+| 212 | SSE 跨进程 `chunk add` 与页面刷新覆盖不足 | CLI chunk 写路径未触发 Web 事件/刷新 | 复用 `append_jsonl` 自动事件发布，工作台 `chunks` 事件刷新语块计数 | test_stage11_browser_e2e 旅程 D |
+
+## 三、沙箱、内容与体检
+
+| # | 缺陷 | 根因 | 修复 | 回归 |
+|---|---|---|---|---|
+| 213 | Shell 合法命令 `grep -E 'ERROR|WARN'` 被误杀 | 参数 token 只要含 `|` 就拒绝，无法区分引号内正则与管道/`||` | 只给单引号内单个 `|` 放行；仍拒绝 `||` 与多管道字符 | test_stage10_domain_protocol |
+| 214 | 新建数据仓库 schema 仍为 v1，doctor 报索引/schema 不匹配 | `init-data` 未写 schema_version 与初始索引 | init-data 写入 schema v2 + `.schema.json` 并初始化索引 | test_stage10_domain_protocol.DoctorTests |
+| 215 | Linux `sort -rn` 并列排序的期望答案与 GNU 实际不一致 | 内容错误地把并列项顺序写反 | 按真实排序结果修正答案与解释 | test_stage10_domain_protocol.DomainContentTests |
+| 216 | 德语内容新增经验条目导致 v1.1 漏斗固定总数断言失败 | 新增 exp-0006 改变了既有 6 条经验契约 | 删除新增条目，把本地原文核验并入既有 exp-0004，保持 v1.1 语义 | test_stage10_domain_protocol + 原有漏斗回归 |
+
+## 四、分发与工具链
+
+| # | 缺陷 / 限制 | 根因 | 处理 | 证据 |
+|---|---|---|---|---|
+| 217 | 环境无 `build` / `hatchling` / `wheel`，无法用 hatchling 构建 | 离线环境未安装构建后端；禁止联网安装 | 新增纯标准库 PEP 427 wheel 构建器，固定时间戳、排序、RECORD/entry_points | scripts/stage12_offline_wheel.py；reports/packaging_stage12.json |
+| 218 | `/usr/local/bin/python3.12 -m venv` 生成的解释器指向错误 base prefix（`/install`） | 容器 Python 包装器/安装前缀限制，ensurepip 失败 | 使用真实 base prefix 的 Python 创建 venv；Stage12 测试记录环境限制，不伪造 | tests/test_stage12_distribution.py |
+| 219 | fallback 模式 Stage 9 暴露出回退 YAML 与 PyYAML 的块序列缩进互操作缺陷 | 同 #204 | 同 #204；双模式 681 项复跑通过 | /tmp/stage12_final_fallback.log |
+
+## 五、口径说明
+
+- `model.CAUSES`、既有判分口径、`lf holdout` 授权边界、原有 544 项 v1.1 测试与 `tests/test_verifiers.py` 的 14 项测试均未修改。
+- `pyyaml>=6` 仍是唯一运行依赖；无新增第三方包；`pypdf` 仍仅为可选 `book` extra。
+- v2.0.1 仅版本号与分发/硬化修复变化，不改变 `docs/V2_CONTRACTS.md` 的数据/评分契约条款。

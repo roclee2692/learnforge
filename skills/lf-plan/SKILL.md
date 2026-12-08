@@ -60,3 +60,9 @@ lf pack db set textbook "王珊《数据库系统概论》第六版"
 
 - 不要读或改 `holdout/`；不要改错因词表；不要为了让预测分好看去调低权重。
 - 改 `map.yaml` 时不要删除已被作答记录引用的知识点 id。
+
+## v2.0 增量
+
+- 规划前先取 `lf_briefing`（零上下文快照）与 `lf_diagnostics`（去偏趋势、错因收敛、最弱 Rubric 维度）；把“为什么现在学这个”建立在真实账本上。
+- 技能卡是否继续用，交给 `lf_skill_ab` 的 `winner/inconclusive` 与 `keep/promote/needs_revision/deprecated`，不要凭感觉淘汰。
+- 语块复习量来自 `lf_chunk_review` 的到期数；不推送、不催促。

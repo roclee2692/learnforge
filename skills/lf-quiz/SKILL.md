@@ -79,3 +79,10 @@ echo '<一行 JSON>' | lf q add
 ## 做完一组题后
 
 用两三句话告诉用户：做了几题、对了几题、暴露出的错因是什么、下一步建议（来自 `lf today`）。诊断卷做完跑 `lf stats --pack <os|db>`，把各章掌握情况给用户看。
+
+## v2.0 增量：会话账本、语块卡与沙箱
+
+- **一次提交多题**：优先 `lf_log_session` / `lf log-session`，一次传入 `answers`，支持 `idempotency_key`、`skill_id`、`rubric_scores`、`seconds`、`confidence` 与固定错因词表；重复提交同 key 不会重复落账。主观题必须显式给 `score`（0~1）或 `correct`。
+- **语言语块卡**：`lf_chunk_review` 取 FSRS 到期卡，`lf_chunk_grade` 评分 1~4；语境挖空题由 `lang.check_cloze` 确定性判分（德语变音/冠词+复数、英语同义改写）。
+- **实操代码**：`lf_sandbox_verify`（kind=python/shell）运行受限代码或结构化管道；返回 `correct`、`blocked_reason`、逐用例结果。**不要**声称执行了沙箱外命令。
+- 判分与错因仍只走引擎；答案在交卷前绝不下发，绝不读 `holdout/`。

@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 
-from . import model
+from . import model, provenance
 from .store import Data, LFError, append_jsonl, read_jsonl, stamp
 
 KINDS = {"resource", "method", "tip", "pitfall", "insight"}
@@ -68,7 +68,8 @@ def add_experience(data: Data, pack: str, entry: dict) -> dict:
     tags = entry.get("tags", [])
     if not isinstance(tags, list):
         raise LFError("tags 必须是字符串列表")
-    rec = dict(entry)
+    # 来源硬审计：商业/软文/伪核验在落账前强制降级，并补齐审计字段
+    rec = provenance.enforce_evidence_policy(entry, data_root=data.root, pack=pack)
     rec["media_type"] = media_type
     rec["stage"] = stage
     rec["tags"] = [str(t).strip() for t in tags if str(t).strip()]

@@ -20,7 +20,7 @@ import re
 import shutil
 from pathlib import Path
 
-from . import human_skill, model, yamlcompat as yaml
+from . import human_skill, model, provenance, yamlcompat as yaml
 from .store import Data, LFError, _guard, stamp
 
 _SECRET_PATTERNS = [
@@ -40,6 +40,17 @@ def _redact(text: str) -> str:
 
 def _sha256_bytes(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
+
+
+def _redact_obj(obj):
+    """递归脱敏结构化对象（manifest / 返回值中的来源摘要不得含明文密钥）。"""
+    if isinstance(obj, str):
+        return _redact(obj)
+    if isinstance(obj, list):
+        return [_redact_obj(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _redact_obj(v) for k, v in obj.items()}
+    return obj
 
 
 def _norm_key(kind: str, title: str, summary: str) -> str:
@@ -83,6 +94,7 @@ def export_notebook_bundle(
         "skills_exported": 0,
         "book_tocs": 0,
         "bottlenecks": 0,
+        "chunks_exported": 0,
     }
 
     # 1. 知识地图与蓝图权重
@@ -112,7 +124,8 @@ def export_notebook_bundle(
     # 2. 经证据筛选的前人经验 / 资源 / 方法 / 避坑教训
     if include_experiences:
         all_exps = human_skill.experiences(data, pack)
-        curated = [e for e in all_exps if human_skill.EVIDENCE_RANK.get(e.get("evidence_level", ""), 0) >= 2]
+        audited = [provenance.enforce_evidence_policy(e, data_root=data.root, pack=pack) for e in all_exps]
+        curated = [e for e in audited if human_skill.EVIDENCE_RANK.get(e.get("evidence_level", ""), 0) >= 2]
         filtered = len(all_exps) - len(curated)
         counts["experiences_exported"] = len(curated)
         counts["experiences_filtered_low"] = filtered
@@ -131,11 +144,18 @@ def export_notebook_bundle(
                 el.extend([
                     f"## [{e['kind']}/{e['evidence_level']}] {e['title']} (`{e['id']}`)",
                     f"- 来源：{e['source']}",
+                    f"- 来源类型：`{e.get('source_type', 'personal_note')}` | 核验状态："
+                    f"{'已核验原文' if e.get('verified_original') else '未核验'}",
+                    f"- 规范链接：{e.get('canonical_url') or '（无）'}",
                     f"- 适用范围：{e['applicability']}（关联知识点：{cs}）",
-                    "",
-                    str(e["summary"]),
-                    "",
                 ])
+                if e.get("downgraded"):
+                    el.append(f"- 降级原因：{e.get('downgrade_reason', '')}")
+                if e.get("applicability_conditions"):
+                    el.append("- 适用前提：" + "；".join(e["applicability_conditions"]))
+                if e.get("counter_evidence"):
+                    el.append("- 反例边界：" + "；".join(e["counter_evidence"]))
+                el.extend(["", str(e["summary"]), ""])
         files.append(_write_doc(out, "02-prior-experiences.md", "\n".join(el)))
 
     # 3. 个人可执行技能卡
@@ -245,8 +265,74 @@ def export_notebook_bundle(
                 err_lines.append("")
         files.append(_write_doc(out, "05-error-summary.md", "\n".join(err_lines)))
 
+    # 6. 来源审计与反证冲突清单（含降级原因、适用前提、反例边界）
+    audit = provenance.audit_pack_provenance(data, pack)
+    pl = [
+        f"# {info.get('name', pack)} — 来源审计与反证冲突图谱",
+        "",
+        f"- 条目总数：{audit['total']} | 独立来源：{audit['unique_sources']} | 完整性评分：{audit['integrity_score']:.2f}",
+        f"- 未核验：{audit['unverified_count']} | 降级：{audit['downgraded_count']} | 商业来源：{audit['commercial_count']}",
+        f"- 含反证：{audit['with_counter_evidence']}",
+        "",
+        "## 降级条目（含降级原因）",
+        "",
+    ]
+    if audit["downgraded_entries"]:
+        for d in audit["downgraded_entries"]:
+            pl.append(f"- `{d['id']}` {d['title']}：{d['original_evidence_level']} → {d['evidence_level']}；"
+                      f"降级原因：{d['downgrade_reason'] or '未标注'}")
+    else:
+        pl.append("（无降级条目）")
+    pl += ["", "## 冲突与反证（按知识点并列，不做平滑）", ""]
+    if audit["conflict_groups"]:
+        for g in audit["conflict_groups"]:
+            pl.append(f"### {g['concept']}")
+            for sup in g["supports"]:
+                pl.append(f"- 支持：`{sup['id']}` [{sup['source_type']}/{sup['evidence_level']}] "
+                          f"{sup['title']} — {sup['claim']}")
+            for c in g["counters"]:
+                if c["counter_evidence"]:
+                    pl.append(f"- 反例边界：`{c['id']}` " + "；".join(c["counter_evidence"]))
+                if c["applicability_conditions"]:
+                    pl.append(f"- 适用前提：`{c['id']}` " + "；".join(c["applicability_conditions"]))
+            pl.append(f"- 冲突标记：{'是' if g['conflict'] else '否'}")
+            pl.append("")
+    else:
+        pl.append("（暂无可并列的来源条目）")
+        pl.append("")
+    files.append(_write_doc(out, "06-provenance-audit.md", "\n".join(pl)))
+
+    # 7. 语言语块卡（Stage 3）
+    from . import chunks as chunklib
+    cards = chunklib.list_chunks(data, pack) if chunklib.chunks_path(data, pack).exists() else []
+    counts["chunks_exported"] = len(cards)
+    cl = [f"# {info.get('name', pack)} — 语言语块卡（chunk_card）", "",
+          f"- 共 {len(cards)} 张；含德语冠词/复数/格提示、英语同义改写与音频时间戳。", ""]
+    for c in cards:
+        cl.append(f"## `{c['id']}` [{c.get('lang')}] {c.get('chunk')}")
+        cl.append(f"- 原句：{c.get('sentence', '')}")
+        if str(c.get("lang", "")).startswith("de"):
+            cl.append(f"- 冠词：{c.get('article') or '—'} | 复数：{c.get('plural') or '—'} | 格提示：{c.get('case_hint') or '—'}")
+        if str(c.get("lang", "")).startswith("en"):
+            cl.append(f"- 同义：{', '.join(c.get('paraphrases') or []) or '—'} | 语域：{c.get('register') or '—'}")
+        if c.get("audio_ref"):
+            a = c["audio_ref"]
+            cl.append(f"- 音频：{a['uri']} [{a['start_s']}s–{a['end_s']}s]")
+        if c.get("source_ref"):
+            cl.append(f"- 来源引用：{c['source_ref']}")
+        if c.get("context_note"):
+            cl.append(f"- 语境：{c['context_note']}")
+        cl.append("")
+    files.append(_write_doc(out, "07-chunks.md", "\n".join(cl)))
+
+    file_list_sha256 = _sha256_bytes(json.dumps(files, ensure_ascii=False, sort_keys=True).encode("utf-8"))
+    prov_payload = _redact_obj({
+        "summary": provenance.audit_summary(audit),
+        "downgraded_entries": audit["downgraded_entries"],
+        "conflict_groups": audit["conflict_groups"],
+    })
     manifest = {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "adapter": "notebooklm",
         "mode": "offline_bundle",
         "pack": pack,
@@ -256,8 +342,13 @@ def export_notebook_bundle(
         "secrets_redacted": True,
         "counts": counts,
         "files": files,
+        "file_list_sha256": file_list_sha256,
+        "provenance": prov_payload,
         "usage_note": "可直接将本目录下的 Markdown 文件导入 Google NotebookLM 作为多源研读知识源。",
     }
+    manifest["manifest_sha256"] = _sha256_bytes(
+        json.dumps({k: v for k, v in manifest.items() if k != "manifest_sha256"},
+                   ensure_ascii=False, sort_keys=True).encode("utf-8"))
     manifest_path = out / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return {
@@ -266,6 +357,8 @@ def export_notebook_bundle(
         "manifest_path": str(manifest_path),
         "files": files,
         "counts": counts,
+        "file_list_sha256": file_list_sha256,
+        "provenance": prov_payload,
         "holdout_excluded": True,
         "secrets_redacted": True,
     }
@@ -356,6 +449,40 @@ def _load_insight_records(path: Path, pack: str) -> list[dict]:
     raise LFError(f"不支持的 NotebookLM 导入格式：{path.suffix}（支持 .json/.jsonl/.md）")
 
 
+def verify_bundle(bundle_dir: str | Path) -> dict:
+    """校验 NotebookLM 导出目录：逐文件 SHA-256、file_list_sha256 与 manifest_sha256。"""
+    out = Path(bundle_dir).expanduser()
+    _guard(out)
+    mp = out / "manifest.json"
+    if not mp.is_file():
+        return {"ok": False, "reason": "manifest_missing", "tampered": [], "missing": []}
+    try:
+        doc = json.loads(mp.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        return {"ok": False, "reason": f"manifest_invalid:{e}", "tampered": [], "missing": []}
+    tampered, missing = [], []
+    files = doc.get("files") or []
+    for f in files:
+        name = str(f.get("file", ""))
+        fp = out / name
+        if not fp.is_file():
+            missing.append(name)
+            continue
+        if _sha256_bytes(fp.read_bytes()) != f.get("sha256"):
+            tampered.append(name)
+    file_list_ok = _sha256_bytes(json.dumps(files, ensure_ascii=False, sort_keys=True).encode("utf-8")) == \
+        doc.get("file_list_sha256")
+    manifest_ok = True
+    if "manifest_sha256" in doc:
+        manifest_ok = _sha256_bytes(
+            json.dumps({k: v for k, v in doc.items() if k != "manifest_sha256"},
+                       ensure_ascii=False, sort_keys=True).encode("utf-8")) == doc["manifest_sha256"]
+    return {"ok": not tampered and not missing and file_list_ok and manifest_ok,
+            "tampered": tampered, "missing": missing,
+            "file_list_sha256_ok": file_list_ok, "manifest_sha256_ok": manifest_ok,
+            "checked": len(files)}
+
+
 def import_notebook_insights(
     data: Data,
     pack: str,
@@ -370,6 +497,11 @@ def import_notebook_insights(
     data.pack(pack)
     p = Path(bundle_path).expanduser()
     _guard(p, root=data.root)
+    if p.is_dir() and (p / "manifest.json").exists():
+        check = verify_bundle(p)
+        if not check["ok"]:
+            raise LFError("NotebookLM 知识包校验失败，拒绝导入："
+                          f"tampered={check.get('tampered')} missing={check.get('missing')}")
     raw_items = _load_insight_records(p, pack)
 
     known_concepts = {c["id"] for c in data.concept_map(pack)}
@@ -382,6 +514,7 @@ def import_notebook_insights(
     rejected: list[dict] = []
     duplicates: list[dict] = []
     saved_ids: list[str] = []
+    policy_downgrades: list[dict] = []
 
     for idx, item in enumerate(raw_items):
         if not isinstance(item, dict):
@@ -395,7 +528,24 @@ def import_notebook_insights(
             "evidence_level": item.get("evidence_level", "medium"),
             "applicability": str(item.get("applicability", f"{pack} 多源研读")).strip(),
             "concepts": item.get("concepts", []),
+            "source_type": item.get("source_type", "personal_note"),
+            "raw_url": str(item.get("raw_url") or item.get("uri") or "").strip(),
+            "verbatim_quote": str(item.get("verbatim_quote", "")).strip(),
+            "retrieved_at": str(item.get("retrieved_at", "")).strip(),
+            "verified_original": item.get("verified_original") is True,
+            "applicability_conditions": item.get("applicability_conditions", []),
+            "counter_evidence": item.get("counter_evidence", []),
         }
+        try:
+            rec = provenance.enforce_evidence_policy(rec, data_root=data.root, pack=pack)
+        except LFError as e:
+            rejected.append({"index": idx, "title": rec.get("title", ""), "reason": str(e)})
+            continue
+        if rec.get("downgraded"):
+            policy_downgrades.append({"index": idx, "id": None, "title": rec["title"],
+                                      "original_evidence_level": rec.get("original_evidence_level"),
+                                      "evidence_level": rec["evidence_level"],
+                                      "downgrade_reason": rec.get("downgrade_reason", "")})
         err = None
         if rec["kind"] not in human_skill.KINDS:
             err = f"kind 非法：{rec['kind']!r}"
@@ -433,6 +583,7 @@ def import_notebook_insights(
         "rejected": rejected,
         "duplicates": duplicates,
         "saved_ids": saved_ids,
+        "policy_downgrades": policy_downgrades,
     }
 
 

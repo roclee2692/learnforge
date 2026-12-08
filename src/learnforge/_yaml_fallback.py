@@ -113,13 +113,27 @@ def _lines(text):
     return out
 
 
+def _is_seq_item(body):
+    return body.startswith("- ") or body == "-"
+
+
+def _child_follows(lines, i, indent, *, seq_allowed_same=False):
+    """子块是否紧随其后：普通映射必须缩进更深；YAML 允许块序列与父键同缩进。"""
+    if i >= len(lines):
+        return False
+    ni, nb = lines[i]
+    if ni > indent:
+        return True
+    return bool(seq_allowed_same and ni == indent and _is_seq_item(nb))
+
+
 def _parse_block(lines, i, indent):
     if i >= len(lines):
         return None, i
     body = lines[i][1]
     if body.startswith("{") or body.startswith("["):
         return _scalar(body), i + 1
-    if body.startswith("- ") or body == "-":
+    if _is_seq_item(body):
         return _parse_seq(lines, i, indent)
     return _parse_map(lines, i, indent)
 
@@ -130,7 +144,10 @@ def _parse_seq(lines, i, indent):
         body = lines[i][1][1:].strip()
         i += 1
         if body == "":
-            val, i = _parse_block(lines, i, indent + 2) if i < len(lines) and lines[i][0] > indent else (None, i)
+            if _child_follows(lines, i, indent, seq_allowed_same=True):
+                val, i = _parse_block(lines, i, lines[i][0])
+            else:
+                val = None
             out.append(val)
         elif ":" in body and not body.startswith("{"):
             # 块映射作为序列项：首键在 "- " 后，后续键缩进对齐
@@ -139,7 +156,10 @@ def _parse_seq(lines, i, indent):
             if v.strip():
                 item[_scalar(k)] = _scalar(v)
             else:
-                val, i = _parse_block(lines, i, indent + 2) if i < len(lines) and lines[i][0] > indent else (None, i)
+                if _child_follows(lines, i, indent, seq_allowed_same=True):
+                    val, i = _parse_block(lines, i, lines[i][0])
+                else:
+                    val = None
                 item[_scalar(k)] = val
             # 同层后续键（缩进 == indent+2 视为该 item 的键）
             while i < len(lines) and lines[i][0] == indent + 2 and not lines[i][1].startswith("- "):
@@ -148,7 +168,11 @@ def _parse_seq(lines, i, indent):
                 if vv.strip():
                     item[_scalar(kk)] = _scalar(vv)
                 else:
-                    val, i = _parse_block(lines, i, indent + 4) if i < len(lines) and lines[i][0] > indent + 2 else (None, i)
+                    key_indent = indent + 2
+                    if _child_follows(lines, i, key_indent, seq_allowed_same=True):
+                        val, i = _parse_block(lines, i, lines[i][0])
+                    else:
+                        val = None
                     item[_scalar(kk)] = val
             out.append(item)
         else:
@@ -165,7 +189,7 @@ def _parse_map(lines, i, indent):
         if val:
             out[_scalar(key)] = _scalar(val)
         else:
-            if i < len(lines) and lines[i][0] > indent:
+            if _child_follows(lines, i, indent, seq_allowed_same=True):
                 child, i = _parse_block(lines, i, lines[i][0])
                 out[_scalar(key)] = child
             else:

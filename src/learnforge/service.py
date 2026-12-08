@@ -8,8 +8,13 @@ from __future__ import annotations
 
 import json
 
-from . import book, funnel, grade as grading, human_skill, model, notebooklm, pipeline, verifiers
-from .store import Data, LFError, append_jsonl, stamp
+from datetime import date, datetime
+from pathlib import Path
+
+from . import (book, chunks as chunklib, diagnostics, doctor as doctor_mod,
+               funnel, grade as grading, human_skill, migrate as migration, model,
+               notebooklm, pipeline, provenance, sandbox, verifiers)
+from .store import Data, LFError, append_jsonl, file_lock, now, read_jsonl, repair_jsonl, stamp
 
 UI_URI = "ui://learnforge/app.html"
 
@@ -138,6 +143,15 @@ def submit(data: Data, answers: list) -> dict:
     return {"text": "\n".join(lines),
             "data": {"view": "result", "results": results, "got": round(got, 1), "total": tot,
                      "causes": model.CAUSE_NAMES}}
+
+
+def grade_answer(data: Data, q: str, given) -> dict:
+    """三端统一的单题判分入口：只判分不记账，返回结构化 verdict（含沙箱明细）。"""
+    qq = data.question(q)
+    res = grading.grade(data, qq, given)
+    return {"text": f"{q}: {'正确' if res.get('correct') else ('错误' if res.get('correct') is False else '待批改')}"
+                    + (f" {res.get('feedback', '')}" if res.get("feedback") else ""),
+            "data": {"q": q, "type": qq.get("type"), **res}}
 
 
 def grade_subjective(data: Data, q: str, score: float, given: str = "", cause: str | None = None,
@@ -381,6 +395,376 @@ def set_tier_tool(data: Data, pack: str, concept_id: str, tier: str, lookup_note
     return {"text": f"已将 {pack}/{concept_id} 设为 {r['tier_name']}（{tier}）", "data": r}
 
 
+
+# ---------------------------------------------------------------- v2.0 三端共享工具
+
+def _packs_for(data: Data, pack: str | None) -> list[str]:
+    if pack:
+        data.pack(pack)
+        return [pack]
+    return list(data.packs())
+
+
+def _primary_pack(data: Data, packs: list[str], pack: str | None) -> str | None:
+    if pack:
+        return pack
+    if not packs:
+        return None
+    try:
+        counts = {}
+        for p in packs:
+            counts[p] = len([a for a in data.attempts()
+                             if str(a.get("q", "")).startswith(p + "-")])
+        if any(counts.values()):
+            return max(counts, key=lambda k: (counts[k], k))
+    except (LFError, OSError):
+        pass
+    return packs[0]
+
+
+def briefing(data: Data, pack: str | None = None, max_chars: int = 300) -> dict:
+    """≤ max_chars 字符的紧凑快照；只含汇总，不含任何 holdout 明细。"""
+    if not isinstance(max_chars, int) or isinstance(max_chars, bool) or max_chars < 50:
+        raise LFError("max_chars 必须是 >=50 的整数")
+    packs = _packs_for(data, pack)
+    if not packs:
+        text = "尚无学科包：先 lf init-data 或 lf init 创建学习领域。"
+        return {"text": text[:max_chars],
+                "data": {"packs": [], "exams": [], "causes": [], "chunks_due": 0,
+                         "skills": {"active": 0, "winner": 0},
+                         "provenance": {"unverified": 0, "downgraded": 0, "commercial": 0},
+                         "trajectory": None, "calibration": None}}
+
+    primary = _primary_pack(data, packs, pack)
+    exams = []
+    for p in packs:
+        info = data.pack(p)
+        ed = info.get("exam_date")
+        if ed:
+            try:
+                days = (date.fromisoformat(str(ed)) - now().date()).days
+                exams.append({"pack": p, "name": info.get("name", p), "exam_date": str(ed),
+                              "days_left": days})
+            except ValueError:
+                pass
+    exams.sort(key=lambda x: (x["days_left"], x["pack"]))
+
+    # 未订正错因 Top3（跨选定学科包）
+    open_err = data.open_errors()
+    cause_count: dict[str, int] = {}
+    for e in open_err.values():
+        c = e.get("cause")
+        if c in model.CAUSES:
+            cause_count[c] = cause_count.get(c, 0) + 1
+    hard = {"concept", "confusion", "procedure"}
+    causes = [{"cause": c, "name": model.CAUSE_NAMES.get(c, c), "count": n,
+               "class": "hard_gap" if c in hard else "execution"}
+              for c, n in sorted(cause_count.items(), key=lambda kv: (-kv[1], kv[0]))][:3]
+
+    # 待复习语块
+    chunks_due = 0
+    for p in packs:
+        try:
+            if chunklib.chunks_path(data, p).exists():
+                chunks_due += chunklib.review_chunks(data, p, count=100000)["due_count"]
+        except LFError:
+            continue
+
+    # 技能状态
+    active = winners = 0
+    ab_summary = None
+    if primary:
+        try:
+            active = sum(1 for s in human_skill.skills(data, primary) if s.get("status") != "deprecated")
+            ab = diagnostics.evaluate_skills_from_ledger(data, primary, seed=42)
+            winners = sum(1 for r in ab["skills"].values()
+                          if r.get("ab", {}).get("conclusion") == "winner"
+                          or r.get("lifecycle") == "promote")
+            ab_summary = {"tested": len(ab["skills"]), "winners": winners}
+        except LFError:
+            pass
+
+    # 来源告警
+    prov = {"unverified": 0, "downgraded": 0, "commercial": 0}
+    for p in packs:
+        try:
+            a = provenance.audit_pack_provenance(data, p)
+            prov["unverified"] += a["unverified_count"]
+            prov["downgraded"] += a["downgraded_count"]
+            prov["commercial"] += a["commercial_count"]
+        except LFError:
+            continue
+
+    # 主学科轨迹
+    traj = None
+    if primary:
+        try:
+            traj = diagnostics.compute_trajectory(data, primary, window=5)
+        except LFError:
+            traj = None
+    calib = traj.get("calibration_alert") if traj else None
+
+    parts = []
+    if exams:
+        e = exams[0]
+        parts.append(f"目标：{e['name']}距考 {e['days_left']} 天")
+    if traj:
+        bias = traj["topic_mix_bias"]["direction"]
+        bias_txt = {"fake_rise": "虚高", "fake_drop": "表面下滑", "balanced": "平衡"}.get(bias, "")
+        parts.append(f"底线：近窗 {traj['rolling_median']:.0%}（末窗底线 {traj['rolling_floor']:.0%}"
+                     + (f"，{bias_txt}" if bias_txt else "") + "）")
+        conv = traj["error_convergence"]["status"]
+        conv_txt = {"hidden_progress": "隐进步", "improving": "收敛中", "plateau": "平台期",
+                    "volatile": "波动"}.get(conv, "")
+        if conv_txt:
+            parts.append(f"错因{conv_txt}")
+    if causes:
+        parts.append("Top错因：" + "、".join(
+            f"{c['name']}×{c['count']}（{'硬缺口' if c['class'] == 'hard_gap' else '执行'}）"
+            for c in causes))
+    parts.append(f"技能 {active} 张活跃" + (f"（{winners} 个 winner）" if winners else ""))
+    parts.append(f"待复习语块 {chunks_due}")
+    if prov["unverified"] or prov["downgraded"]:
+        parts.append(f"来源：未核验 {prov['unverified']} / 降级 {prov['downgraded']}")
+    if calib and calib.get("status") in ("overconfident", "underconfident"):
+        parts.append("校准：" + ("预测偏高" if calib["status"] == "overconfident" else "预测偏低")
+                     + f" {abs(calib.get('diff') or 0):.0f} 分")
+    text = "；".join(parts) + "。"
+    if len(text) > max_chars:
+        text = text[:max_chars - 1] + "…"
+    return {"text": text, "data": {
+        "pack": primary, "packs": packs, "exams": exams, "causes": causes,
+        "chunks_due": chunks_due, "skills": {"active": active, "winner": winners, "ab": ab_summary},
+        "provenance": prov, "trajectory": {
+            "rolling_floor": traj["rolling_floor"], "rolling_median": traj["rolling_median"],
+            "band_spread": traj["band_spread"], "topic_mix_bias": traj["topic_mix_bias"],
+            "error_convergence": traj["error_convergence"],
+            "adjusted_accuracy": traj["adjusted_accuracy"],
+            "observed_accuracy": traj["observed_accuracy"]} if traj else None,
+        "calibration": calib, "generated_at": now().isoformat(timespec="seconds")}}
+
+
+def _norm_rubric(rubric) -> dict:
+    if rubric is None:
+        return {}
+    if not isinstance(rubric, dict):
+        raise LFError("rubric_scores 必须是 {维度: 0~9 分数} 对象")
+    out = {}
+    for k, v in rubric.items():
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or not 0 <= float(v) <= 9:
+            raise LFError(f"rubric_scores[{k!r}] 必须是 0~9 的数值")
+        out[str(k)] = float(v)
+    return out
+
+
+def log_session(data: Data, answers: list, pack: str | None = None, skill_id: str | None = None,
+                rubric_scores: dict | None = None, idempotency_key: str | None = None) -> dict:
+    """一次提交多题：确定性判分、记账、错因校验；同 Idempotency-Key 跨进程只落一次。"""
+    if not isinstance(answers, list) or not answers:
+        raise LFError("answers 必须是非空列表")
+    if len(answers) > 200:
+        raise LFError("单次会话最多 200 题")
+    top_rubric = _norm_rubric(rubric_scores)
+    sessions_path = data.p("ledger", "sessions.jsonl")
+    lock_target = data.p("ledger", "sessions.sessionlock")
+    key = str(idempotency_key).strip() if idempotency_key else None
+    with file_lock(lock_target):
+        sessions = read_jsonl(sessions_path)
+        if key:
+            for rec in sessions:
+                if rec.get("_idempotency_key") == key or rec.get("idempotency_key") == key:
+                    result = dict(rec.get("result") or {})
+                    result["idempotent"] = True
+                    return {"text": f"会话 {result.get('session_id', '?')} 已存在（幂等返回，未重复落账）。",
+                            "data": result}
+        session_id = f"sess-{len(sessions) + 1:04d}"
+        ts = now().isoformat(timespec="seconds")
+        open_err = data.open_errors()
+        results = []
+        counts: dict[str, int] = {}
+        total_score = total_max = 0.0
+        recorded = 0
+        for i, a in enumerate(answers):
+            if not isinstance(a, dict) or not a.get("q"):
+                raise LFError(f"第 {i} 个作答缺少题号 q")
+            qid = str(a["q"])
+            q = data.question(qid)
+            qp = data.pack_of(q)
+            if pack and qp != pack:
+                raise LFError(f"{qid} 不属于学科包 {pack}")
+            given = a.get("given")
+            cause = a.get("cause")
+            if cause is not None and cause not in model.CAUSES:
+                raise LFError(f"错因只能用固定词表：{', '.join(model.CAUSES)}")
+            if a.get("score") is not None:
+                score = a.get("score")
+                if not isinstance(score, (int, float)) or isinstance(score, bool) or not 0 <= score <= 1:
+                    raise LFError(f"{qid} 的 score 必须是 0~1")
+                score = float(score)
+                correct = score >= 0.999
+                feedback = "人工/主观评分"
+            elif a.get("correct") is not None:
+                if not isinstance(a["correct"], bool):
+                    raise LFError(f"{qid} 的 correct 必须是布尔值")
+                score = 1.0 if a["correct"] else 0.0
+                correct = a["correct"]
+                feedback = ""
+            else:
+                if given in (None, "", {}, []):
+                    score, correct, feedback = 0.0, False, "未作答"
+                else:
+                    r = grading.grade(data, q, given)
+                    if not r.get("auto"):
+                        raise LFError(f"{qid} 是主观题：请提供 score（0~1）或 correct 布尔值")
+                    score, correct, feedback = float(r["score"]), bool(r["correct"]), r.get("feedback", "")
+            rubric = {**top_rubric, **_norm_rubric(a.get("rubric_scores"))}
+            sec = a.get("seconds")
+            conf = a.get("confidence")
+            rec = {"t": ts, "q": qid, "mode": a.get("mode", "session"),
+                   "correct": correct, "score": score, "given": given,
+                   "hints_used": int(a.get("hints", 0) or 0),
+                   "seconds": sec if isinstance(sec, (int, float)) and not isinstance(sec, bool) else None,
+                   "confidence": conf if isinstance(conf, (int, float)) and not isinstance(conf, bool) else None,
+                   "session_id": session_id}
+            if skill_id:
+                rec["skill_id"] = str(skill_id)
+            if rubric:
+                rec["rubric_scores"] = rubric
+            if key:
+                append_jsonl(data.attempts_path, rec, idempotency_key=f"{key}:a{i}")
+            else:
+                append_jsonl(data.attempts_path, rec)
+            if cause:
+                einfo = {"t": ts, "q": qid, "concept": q.get("concept", []), "cause": cause,
+                         "detail": str(a.get("detail", "")), "event": "open", "session_id": session_id}
+                if key:
+                    append_jsonl(data.errors_path, einfo, idempotency_key=f"{key}:e{i}")
+                else:
+                    append_jsonl(data.errors_path, einfo)
+                counts[cause] = counts.get(cause, 0) + 1
+            elif correct and qid in open_err:
+                append_jsonl(data.errors_path, {"t": ts, "q": qid, "event": "fix",
+                                                "session_id": session_id})
+            recorded += 1
+            total_score += score * float(q.get("score", 0) or 0)
+            total_max += float(q.get("score", 0) or 0)
+            results.append({"q": qid, "status": "correct" if correct else "wrong",
+                            "score": round(score, 3), "score_max": q.get("score", 0),
+                            "feedback": feedback, "cause": cause})
+        result = {"view": "session", "session_id": session_id, "t": ts, "pack": pack,
+                  "recorded": recorded, "results": results,
+                  "total_score": round(total_score, 2), "total_max": round(total_max, 2),
+                  "causes": counts, "skill_id": skill_id, "rubric_scores": top_rubric or None,
+                  "idempotent": False}
+        summary = {"t": ts, "session_id": session_id, "pack": pack, "answers": recorded,
+                   "total_score": result["total_score"], "total_max": result["total_max"],
+                   "causes": counts, "skill_id": skill_id, "result": result}
+        if key:
+            summary["idempotency_key"] = key
+            append_jsonl(sessions_path, summary, idempotency_key=key)
+        else:
+            append_jsonl(sessions_path, summary)
+    cause_txt = "；错因 " + "、".join(f"{model.CAUSE_NAMES.get(k, k)}×{v}" for k, v in counts.items()) if counts else ""
+    text = (f"会话 {session_id} 已记录 {recorded} 题：{result['total_score']:g}/"
+            f"{result['total_max']:g} 分" + cause_txt + "。")
+    return {"text": text, "data": result}
+
+
+def chunk_add(data: Data, pack: str, card: dict) -> dict:
+    r = chunklib.add_chunk(data, pack, card)
+    return {"text": f"已添加语块卡 {r['id']}（{r['lang']}）：{r['chunk']}", "data": r}
+
+
+def chunk_review(data: Data, pack: str, count: int = 10) -> dict:
+    r = chunklib.review_chunks(data, pack, count=count)
+    lines = [f"{pack} 待复习语块 {r['due_count']} 张，本次取 {r['count']} 张："]
+    for c in r["chunks"]:
+        lines.append(f"- {c['id']} [{c['lang']}] {c['chunk']}（due {c['due']}，难度 {c['review_state']['difficulty']}）")
+    return {"text": "\n".join(lines), "data": r}
+
+
+def chunk_grade(data: Data, pack: str, chunk_id: str, rating: int,
+                idempotency_key: str | None = None) -> dict:
+    r = chunklib.grade_chunk_review(data, pack, chunk_id, rating, idempotency_key=idempotency_key)
+    return {"text": f"语块 {chunk_id} 评分 {r['rating_name']}：稳定度 {r['stability']} 天，"
+                    f"{r['due']} 到期。", "data": r}
+
+
+def diagnostics_tool(data: Data, pack: str, window: int = 5) -> dict:
+    traj = diagnostics.compute_trajectory(data, pack, window=window)
+    rubric = diagnostics.rubric_profile(data, pack, window=window)
+    ab = diagnostics.evaluate_skills_from_ledger(data, pack, seed=42)
+    text = (f"{pack} 去偏体检：原始 {traj['observed_accuracy']:.0%} / 标准化 {traj['adjusted_accuracy']:.0%}，"
+            f"底线 {traj['rolling_floor']:.0%}，题材偏差 {traj['topic_mix_bias']['direction']}；"
+            f"错因 {traj['error_convergence']['status']}；技能 {len(ab['skills'])} 项（"
+            f"{sum(1 for x in ab['skills'].values() if x['ab']['conclusion'] == 'winner')} winner）。")
+    return {"text": text, "data": {"trajectory": traj, "rubric": rubric, "skills_ab": ab}}
+
+
+def provenance_audit_tool(data: Data, pack: str) -> dict:
+    a = provenance.audit_pack_provenance(data, pack)
+    text = (f"{pack} 来源审计：{a['total']} 条 / {a['unique_sources']} 独立来源，"
+            f"完整性 {a['integrity_score']:.2f}；未核验 {a['unverified_count']}，"
+            f"降级 {a['downgraded_count']}，商业 {a['commercial_count']}。")
+    return {"text": text, "data": {
+        "pack": pack, "total": a["total"], "unique_sources": a["unique_sources"],
+        "by_source_type": a["by_source_type"], "unverified_count": a["unverified_count"],
+        "downgraded_entries": a["downgraded_entries"], "commercial_count": a["commercial_count"],
+        "with_counter_evidence": a["with_counter_evidence"], "integrity_score": a["integrity_score"],
+        "conflict_groups": a["conflict_groups"]}}
+
+
+def skill_ab_tool(data: Data, pack: str, seed: int = 42) -> dict:
+    r = diagnostics.evaluate_skills_from_ledger(data, pack, seed=seed)
+    winners = [k for k, v in r["skills"].items() if v["ab"]["conclusion"] == "winner"]
+    text = (f"{pack} 技能 A/B：{len(r['skills'])} 项，winner {len(winners)} 项"
+            + (f"（{', '.join(winners)}）" if winners else "") + "；Holm 校正 alpha=0.05。")
+    return {"text": text, "data": r}
+
+
+def sandbox_verify_tool(data: Data, kind: str, code: str | None = None, command: str | None = None,
+                        test_cases: list | None = None, fixture_files=None,
+                        expected_stdout: str = "", timeout_s: float = 2.0,
+                        max_output_bytes: int = 8192, max_mem_mb: int = 128) -> dict:
+    if kind == "python":
+        r = sandbox.run_python_check(code or "", test_cases or [], timeout_s=timeout_s,
+                                     max_output_bytes=max_output_bytes, max_mem_mb=max_mem_mb)
+    elif kind == "shell":
+        r = sandbox.run_shell_check(command or "", fixture_files or {}, expected_stdout,
+                                    timeout_s=timeout_s, max_output_bytes=max_output_bytes)
+    else:
+        raise LFError("kind 只能是 python / shell")
+    text = (f"沙箱 {kind}：{'通过' if r['correct'] else '未通过'} "
+            f"{r['passed_cases']}/{r['total_cases']}"
+            + (f"（拦截：{r['blocked_reason']}）" if r.get("blocked_reason") else "")
+            + (f"（错误：{r['error']}）" if r.get("error") else ""))
+    return {"text": text, "data": r}
+
+
+def doctor_tool(data: Data, pack: str | None = None) -> dict:
+    return doctor_mod.doctor_tool(data, pack)
+
+
+def migrate_tool(data: Data, dry_run: bool = True, backup: bool = False) -> dict:
+    r = migration.migrate(data.root, dry_run=dry_run, backup=backup)
+    return {"text": (f"迁移{'预检' if dry_run else '完成'}：v{r['from_version']} → v{r['to_version']}，"
+                     f"补齐经验 {r['experiences_updated']} 条。"), "data": r}
+
+
+def repair_jsonl_tool(data: Data, path: str, dry_run: bool = True) -> dict:
+    p = Path(path).expanduser()
+    if not p.is_absolute():
+        p = data.root / p
+    real = p.resolve()
+    try:
+        real.relative_to(data.root.resolve())
+    except ValueError as e:
+        raise LFError("repair-jsonl 只允许数据仓库内的路径") from e
+    r = repair_jsonl(real, dry_run=dry_run)
+    return {"text": (f"JSONL {'预检' if dry_run else '修复'}：合法 {r['valid_lines']} / "
+                     f"隔离 {r['invalid_lines']} 行。"), "data": r}
+
+
 # ---------------------------------------------------------------- 工具清单
 
 S = lambda **p: {"type": "object", "properties": p}  # noqa: E731
@@ -500,6 +884,55 @@ TOOLS = [
      "description": "设置指定知识点的长期价值分层：core（核心主干）/ exam_only（应试速通）/ lookup（现查索引）。",
      "schema": {"type": "object", "required": ["pack", "concept_id", "tier"],
                 "properties": {"pack": STR, "concept_id": STR, "tier": STR, "lookup_note": STR}}},
+    # ---- v2.0 MCP-first 工具 ----
+    {"name": "lf_briefing", "fn": briefing, "visibility": ["model", "app"],
+     "description": "≤300 字零上下文交接简报：目标倒计时、滚动底线与去偏提示、Top3 错因、技能 A/B、待复习语块与来源告警。严禁 holdout 明细。",
+     "schema": S(pack=STR, max_chars=INT)},
+    {"name": "lf_log_session", "fn": log_session, "visibility": ["model", "app"],
+     "description": "一次提交多题并确定性判分记账；支持 idempotency_key、skill_id、rubric_scores 与固定错因词表校验。",
+     "schema": {"type": "object", "required": ["answers"],
+                "properties": {"answers": {"type": "array", "items": {"type": "object"}},
+                               "pack": STR, "skill_id": STR,
+                               "rubric_scores": {"type": "object"},
+                               "idempotency_key": STR}}},
+    {"name": "lf_chunk_add", "fn": chunk_add, "visibility": ["model", "app"],
+     "description": "新增语言语块卡（德语 article/plural/case_hint，英语 paraphrases/register/collocations，audio_ref 时间戳校验）。",
+     "schema": {"type": "object", "required": ["pack", "card"],
+                "properties": {"pack": STR, "card": {"type": "object"}}}},
+    {"name": "lf_chunk_review", "fn": chunk_review, "visibility": ["model", "app"],
+     "description": "按 FSRS-4.5 到期排期返回待复习语块卡（难度排序）。",
+     "schema": {"type": "object", "required": ["pack"], "properties": {"pack": STR, "count": INT}}},
+    {"name": "lf_chunk_grade", "fn": chunk_grade, "visibility": ["model", "app"],
+     "description": "给语块卡评分 1~4（Again/Hard/Good/Easy）；支持 idempotency_key 幂等落账。",
+     "schema": {"type": "object", "required": ["pack", "chunk_id", "rating"],
+                "properties": {"pack": STR, "chunk_id": STR, "rating": INT,
+                               "idempotency_key": STR}}},
+    {"name": "lf_diagnostics", "fn": diagnostics_tool, "visibility": ["model", "app"],
+     "description": "去偏波动体检 + 多维 Rubric + 技能分层 A/B（只读汇总，不读 holdout 原文）。",
+     "schema": {"type": "object", "required": ["pack"], "properties": {"pack": STR, "window": INT}}},
+    {"name": "lf_provenance_audit", "fn": provenance_audit_tool, "visibility": ["model", "app"],
+     "description": "来源硬审计：独立来源计票、降级原因、商业来源、完整性评分与反证冲突图谱。",
+     "schema": {"type": "object", "required": ["pack"], "properties": {"pack": STR}}},
+    {"name": "lf_skill_ab", "fn": skill_ab_tool, "visibility": ["model", "app"],
+     "description": "从真实账本反算技能效用，分层 Bootstrap + Holm-Bonferroni 给出 winner/inconclusive 与生命周期建议。",
+     "schema": {"type": "object", "required": ["pack"], "properties": {"pack": STR, "seed": INT}}},
+    {"name": "lf_sandbox_verify", "fn": sandbox_verify_tool, "visibility": ["model", "app"],
+     "description": "运行受限 Python 代码或 Shell 管道（AST+OS 隔离），返回 correct/blocked_reason/results。",
+     "schema": {"type": "object", "required": ["kind"],
+                "properties": {"kind": STR, "code": STR, "command": STR,
+                               "test_cases": {"type": "array", "items": {"type": "object"}},
+                               "fixture_files": {"type": "object"}, "expected_stdout": STR,
+                               "timeout_s": NUM, "max_output_bytes": INT, "max_mem_mb": INT}}},
+    {"name": "lf_doctor", "fn": doctor_tool, "visibility": ["model", "app"],
+     "description": "数据仓库运行体检：schema、索引与 JSONL 一致性、本地来源 SHA-256、沙箱自检、语块校验、holdout 零触碰。",
+     "schema": S(pack=STR)},
+    {"name": "lf_migrate", "fn": migrate_tool, "visibility": ["model", "app"],
+     "description": "v1.1→v2.0 无损幂等迁移（写入版本、补齐审计字段、初始化索引）；绝不读 holdout。",
+     "schema": S(dry_run=BOOL, backup=BOOL)},
+    {"name": "lf_repair_jsonl", "fn": repair_jsonl_tool, "visibility": ["model", "app"],
+     "description": "修复损坏 JSONL：BOM/NUL/截断/非法行隔离到 ledger/quarantine，合法记录零丢失；dry_run 严格只读。",
+     "schema": {"type": "object", "required": ["path"],
+                "properties": {"path": STR, "dry_run": BOOL}}},
 ]
 
 

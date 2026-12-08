@@ -6,10 +6,10 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from . import verifiers
+from . import sandbox, verifiers
 from .store import Data, LFError
 
-OBJECTIVE = {"choice", "judge", "fill", "calc", "sql"}
+OBJECTIVE = {"choice", "judge", "fill", "calc", "sql", "sandbox"}
 
 
 def _n(s) -> str:
@@ -102,6 +102,8 @@ def grade(data: Data, q: dict, given) -> dict:
                 "feedback": "" if score == 1 else "错的空：" + "、".join(str(i + 1) for i, h in enumerate(hits) if not h)}
     if t == "calc":
         return _grade_calc(q, given)
+    if t == "sandbox":
+        return _grade_sandbox(q, given)
     if t == "sql":
         ds = [str(data.resolve(q, d)) for d in q.get("datasets", [])]
         if not ds:
@@ -117,6 +119,42 @@ def grade(data: Data, q: dict, given) -> dict:
     return {"auto": False, "correct": None, "score": None,
             "feedback": "主观题：请按 rubric 打分，再用 lf record <qid> --score 记录",
             "rubric": q.get("rubric", []), "reference": ans}
+
+
+def _grade_sandbox(q: dict, given) -> dict:
+    spec = q.get("sandbox") or {}
+    if not isinstance(spec, dict):
+        raise LFError(f"{q.get('id', '?')} 的 sandbox 配置必须是对象")
+    kind = spec.get("kind")
+    if kind == "python":
+        code = given.get("code") if isinstance(given, dict) else given
+        if not isinstance(code, str):
+            raise LFError("Python 沙箱题需要提交代码字符串或 {code} 对象")
+        r = sandbox.run_python_check(
+            code, spec.get("test_cases") or [],
+            timeout_s=spec.get("timeout_s", 2.0),
+            max_output_bytes=spec.get("max_output_bytes", 8192),
+            max_mem_mb=spec.get("max_mem_mb", 128))
+    elif kind == "shell":
+        cmd = given.get("command") if isinstance(given, dict) else given
+        if not isinstance(cmd, str):
+            raise LFError("Shell 沙箱题需要提交命令字符串或 {command} 对象")
+        r = sandbox.run_shell_check(
+            cmd, spec.get("fixture_files") or {}, spec.get("expected_stdout", ""),
+            timeout_s=spec.get("timeout_s", 2.0),
+            max_output_bytes=spec.get("max_output_bytes", 8192),
+            strip=spec.get("strip", True))
+    else:
+        raise LFError(f"未知沙箱类型：{kind!r}")
+    score = (r["passed_cases"] / r["total_cases"]) if r.get("total_cases") else 0.0
+    if r.get("blocked_reason"):
+        feedback = f"沙箱拦截：{r['blocked_reason']}"
+    elif r.get("error"):
+        feedback = f"沙箱执行错误：{r['error']}"
+    else:
+        feedback = f"通过 {r.get('passed_cases', 0)}/{r.get('total_cases', 0)} 个用例"
+    return {"auto": True, "correct": bool(r.get("correct")), "score": round(score, 3),
+            "feedback": feedback, "sandbox": r}
 
 
 def _grade_calc(q: dict, given) -> dict:
@@ -181,13 +219,14 @@ def verify(data: Data, q: dict) -> dict:
                 "reason": "参考答案在所有数据集上可执行" if r["correct"]
                 else "；".join(f"{d['dataset']}：{d['reason']}" for d in r["details"] if not d["ok"])}
     spec = q.get("verify")
-    if not spec:
+    if not spec and not q.get("check"):
         return {"ok": None, "reason": "没有验算配置（非计算题，或需要人工/双次作答核对）"}
     if "answer" not in q:
         return {"ok": False, "reason": "有验算配置但缺少 answer 字段"}
     ans = q["answer"] if isinstance(q["answer"], dict) else {"_": q["answer"]}
     checked, mism = set(), []
-    for sp in spec if isinstance(spec, list) else [spec]:
+    specs = spec if isinstance(spec, list) else ([spec] if spec else [])
+    for sp in specs:
         res = verifiers.get(sp["fn"])(**sp.get("args", {}))
         pick = sp.get("pick") or {k: k for k in ans if k in res}  # 答案字段 → 验算结果字段
         for k, field in pick.items():

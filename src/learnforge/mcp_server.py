@@ -19,6 +19,16 @@ from . import __version__, service
 from .store import Data, LFError
 
 MIME = "text/html;profile=mcp-app"
+
+
+class RpcError(Exception):
+    """JSON-RPC 2.0 错误：未知工具 -32601、参数缺失/非法 -32602。"""
+
+    def __init__(self, code: int, message: str, data=None):
+        self.code = code
+        self.message = message
+        self.data = data
+        super().__init__(message)
 UI_EXT = "io.modelcontextprotocol/ui"
 INSTRUCTIONS = (
     "LearnForge 学习引擎。出题用 lf_quiz / lf_practice / lf_gen（界面里作答，答案绝不在交卷前下发），"
@@ -162,9 +172,26 @@ class Server:
             return {"contents": [{"uri": uri, "mimeType": MIME, "text": ui_html(),
                                   "_meta": {"ui": {"prefersBorder": True}}}]}
         if method == "tools/call":
+            name = params.get("name")
+            args = params.get("arguments")
+            if not isinstance(name, str) or not name.strip():
+                raise RpcError(-32602, "tools/call 缺少字符串参数 name")
+            if args is None:
+                args = {}
+            if not isinstance(args, dict):
+                raise RpcError(-32602, "arguments 必须是 JSON 对象")
+            tool = next((t for t in service.TOOLS if t["name"] == name), None)
+            if tool is None:
+                raise RpcError(-32601, f"未知工具：{name}")
+            required = (tool.get("schema") or {}).get("required") or []
+            missing = [k for k in required if k not in args]
+            if missing:
+                raise RpcError(-32602, f"缺少必需参数：{', '.join(missing)}", {"missing": missing})
             try:
-                r = service.call(params["name"], params.get("arguments") or {}, self._data or Data())
-            except (LFError, KeyError, TypeError, ValueError) as e:
+                r = service.call(name, args, self._data or Data())
+            except TypeError as e:
+                raise RpcError(-32602, f"参数类型/数量不匹配：{e}") from e
+            except (LFError, KeyError, ValueError) as e:
                 return {"content": [{"type": "text", "text": f"出错：{e}"}], "isError": True}
             text = r["text"]
             allow_web = (not _web_disabled()) if self._auto_web is None else self._auto_web
@@ -178,26 +205,74 @@ class Server:
         raise NotImplementedError(method)
 
 
+MAX_LINE_BYTES = 1024 * 1024
+
+
+def _err(mid, code, message, data=None):
+    e = {"code": code, "message": message}
+    if data is not None:
+        e["data"] = data
+    return {"jsonrpc": "2.0", "id": mid, "error": e}
+
+
 def main():
     srv = Server()
     for line in sys.stdin:
-        line = line.strip()
-        if not line:
+        if not line.strip():
+            continue
+        if len(line.encode("utf-8")) > MAX_LINE_BYTES:
+            resp = _err(None, -32600, "请求行超过 1MB 上限")
+            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
             continue
         try:
             msg = json.loads(line)
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as e:
+            resp = _err(None, -32700, f"Parse error: {e}")
+            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+            continue
+        if not isinstance(msg, dict):
+            resp = _err(None, -32600, "Invalid Request：必须是 JSON 对象")
+            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+            continue
+        mid = msg.get("id")
+        if mid is not None and not isinstance(mid, (int, str)):
+            resp = _err(None, -32600, "Invalid Request：id 必须是整数、字符串或 null")
+            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+            continue
+        if msg.get("jsonrpc") != "2.0":
+            resp = _err(mid, -32600, "Invalid Request：jsonrpc 必须为 \"2.0\"")
+            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+            continue
+        if not isinstance(msg.get("method"), str) or not msg["method"].strip():
+            resp = _err(mid, -32600, "Invalid Request：method 必须是非空字符串")
+            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+            continue
+        if "params" in msg and not isinstance(msg["params"], dict):
+            resp = _err(mid, -32602, "Invalid params：params 必须是对象")
+            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
             continue
         if "id" not in msg:  # 通知（notifications/initialized 等）不用回复
             log("notification", method=msg.get("method"))
             continue
         try:
-            resp = {"jsonrpc": "2.0", "id": msg["id"], "result": srv.handle(msg)}
+            resp = {"jsonrpc": "2.0", "id": mid, "result": srv.handle(msg)}
+        except RpcError as e:
+            err = {"code": e.code, "message": e.message}
+            if e.data is not None:
+                err["data"] = e.data
+            resp = {"jsonrpc": "2.0", "id": mid, "error": err}
         except NotImplementedError as e:
-            resp = {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": f"未实现：{e}"}}
+            resp = _err(mid, -32601, f"未实现：{e}")
         except Exception as e:
             traceback.print_exc(file=sys.stderr)
-            resp = {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32000, "message": str(e)}}
+            resp = _err(mid, -32000, str(e))
         sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
         sys.stdout.flush()
 
