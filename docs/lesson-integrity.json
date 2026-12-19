@@ -1,0 +1,13 @@
+{
+  "originalReleaseHashesUnchanged": true,
+  "focusSourcesUnchanged": [
+    "web/src/components/Cards.tsx",
+    "tests/test_cards_focus.py"
+  ],
+  "frontendIndexSha256": "5947f4e78525de502706ca708f91b22a5bb68d64fe7171cce473d6979c1d6635",
+  "packagedFrontendIndexCount": 2,
+  "artifact": "dist/LearnForge-Typography.app",
+  "executableSha256": "72a677e3b39fb466e7dd386a0dbd3459f81ed35f6f4e0f04770ac1a26ebdaa85",
+  "backup": "desktop/.build/type-before",
+  "elapsedMinutesSinceBackup": 9.32
+}

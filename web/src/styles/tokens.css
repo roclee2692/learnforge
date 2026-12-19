@@ -1,0 +1,117 @@
+:root {
+  color-scheme: light dark;
+  --lf-bg: #f7f5ef;
+  --lf-bg-deep: #efece2;
+  --lf-surface: #fffdf8;
+  --lf-surface-2: #f2eee4;
+  --lf-surface-3: #e9e3d5;
+  --lf-ink: #23211c;
+  --lf-ink-2: #5f5a50;
+  --lf-ink-3: #8b8477;
+  --lf-line: #e4ded0;
+  --lf-line-strong: #cfc6b4;
+  --lf-accent: #2f6f5e;
+  --lf-accent-strong: #245a4c;
+  --lf-accent-soft: #e3f0ea;
+  --lf-accent-ink: #1d4b3f;
+  --lf-amber: #9a5b12;
+  --lf-amber-soft: #f7ead5;
+  --lf-danger: #a33a32;
+  --lf-danger-soft: #f8e4e1;
+  --lf-ok: #2f6b37;
+  --lf-ok-soft: #e5f2e3;
+  --lf-info: #2c5f8a;
+  --lf-info-soft: #e3eef7;
+  --lf-shadow-1: 0 1px 2px rgba(35, 29, 18, .05), 0 10px 30px rgba(35, 29, 18, .05);
+  --lf-shadow-2: 0 2px 6px rgba(35, 29, 18, .08), 0 24px 60px rgba(35, 29, 18, .12);
+  --lf-radius-sm: 8px;
+  --lf-radius-md: 12px;
+  --lf-radius-lg: 18px;
+  --lf-radius-xl: 26px;
+  --lf-font-display: "Iowan Old Style", "Songti SC", "Noto Serif SC", Georgia, serif;
+  --lf-font-body: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --lf-font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  --lf-sidebar: 248px;
+  --lf-rail: 292px;
+  --lf-max: 980px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --lf-bg: #101316;
+    --lf-bg-deep: #0c0e11;
+    --lf-surface: #191d21;
+    --lf-surface-2: #21262c;
+    --lf-surface-3: #2a3036;
+    --lf-ink: #f1eee6;
+    --lf-ink-2: #b9b3a7;
+    --lf-ink-3: #8d877b;
+    --lf-line: #2c3238;
+    --lf-line-strong: #414850;
+    --lf-accent: #7fc4ae;
+    --lf-accent-strong: #a5ddca;
+    --lf-accent-soft: #1b3932;
+    --lf-accent-ink: #d8f5e9;
+    --lf-amber: #e7b36a;
+    --lf-amber-soft: #3a2a16;
+    --lf-danger: #f09a91;
+    --lf-danger-soft: #3d1e1c;
+    --lf-ok: #96c99a;
+    --lf-ok-soft: #1e3320;
+    --lf-info: #8fc0e8;
+    --lf-info-soft: #172c3d;
+    --lf-shadow-1: 0 1px 2px rgba(0, 0, 0, .35), 0 12px 34px rgba(0, 0, 0, .28);
+    --lf-shadow-2: 0 4px 12px rgba(0, 0, 0, .45), 0 30px 80px rgba(0, 0, 0, .45);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --lf-bg: #101316;
+  --lf-bg-deep: #0c0e11;
+  --lf-surface: #191d21;
+  --lf-surface-2: #21262c;
+  --lf-surface-3: #2a3036;
+  --lf-ink: #f1eee6;
+  --lf-ink-2: #b9b3a7;
+  --lf-ink-3: #8d877b;
+  --lf-line: #2c3238;
+  --lf-line-strong: #414850;
+  --lf-accent: #7fc4ae;
+  --lf-accent-strong: #a5ddca;
+  --lf-accent-soft: #1b3932;
+  --lf-accent-ink: #d8f5e9;
+  --lf-amber: #e7b36a;
+  --lf-amber-soft: #3a2a16;
+  --lf-danger: #f09a91;
+  --lf-danger-soft: #3d1e1c;
+  --lf-ok: #96c99a;
+  --lf-ok-soft: #1e3320;
+  --lf-info: #8fc0e8;
+  --lf-info-soft: #172c3d;
+  --lf-shadow-1: 0 1px 2px rgba(0, 0, 0, .35), 0 12px 34px rgba(0, 0, 0, .28);
+  --lf-shadow-2: 0 4px 12px rgba(0, 0, 0, .45), 0 30px 80px rgba(0, 0, 0, .45);
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--lf-bg);
+  color: var(--lf-ink);
+  font: 14px/1.6 var(--lf-font-body);
+  overflow-x: clip;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--lf-accent-strong); }
+h1, h2, h3, h4 { margin: 0; line-height: 1.25; }
+p { margin: 0 0 8px; }
+code, pre, kbd { font-family: var(--lf-font-mono); }
+::selection { background: var(--lf-accent-soft); color: var(--lf-ink); }
+:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--lf-accent) 32%, transparent); border-radius: 6px; }

@@ -42,3 +42,9 @@ description: LearnForge 讲解知识点。用户说“讲一下 XX”“XX 没�
 - 不要直接把题库答案当讲解念出来。
 - 不要读 `holdout/`，不要用盲测题当例题。
 - 计算过程不心算，全部来自 `lf calc`。
+
+## v2.0 增量
+
+- 讲来源/方法类内容前，先看 `lf_audit-sources <pack>`：降级条目、商业来源与反证冲突图谱必须如实呈现，禁止把 `anecdotal` 讲成 `official`。
+- 讲语言点时可用 `lf_chunk_*` 的语块卡与 `audio_ref` 时间戳做语境示例；代码演示用 `lf_sandbox_verify` 实跑，不口算。
+- 讲题仍以 `lf_explain_context` 的验算过程为准，不读 `holdout/`。

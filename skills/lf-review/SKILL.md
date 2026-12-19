@@ -13,13 +13,14 @@ description: LearnForge 复习建议。用户打开系统、说“今天学什�
 
 ## 流程
 
-有 learnforge MCP 工具时，第 1 步改为调用 `lf_dashboard`（支持界面的宿主会显示复习面板，用户可以直接点“练这几题”），其余不变。
+有 learnforge MCP 工具时，第 1 步改为调用 `lf_dashboard`（查看跨学科今日复习建议）或 `lf_study_plan`（融合前人经验、瓶颈诊断、个人技能与前置 DAG 的单学科规划；支持多源研读时可调用 `lf_notebooklm_export`），其余不变。
 
 1. 用户说了时间就用用户的时间，没说就用默认值：
 
    ```bash
    lf today --minutes 60
    lf today --pack db --minutes 45
+   lf skill plan os --minutes 60
    ```
 
 2. 把计划用几行讲给用户：每一项是什么、为什么排在这（遗忘程度、考试权重、未订正的错题）、大概多少分钟。原样保留 `lf today` 给的题号。
@@ -48,3 +49,10 @@ description: LearnForge 复习建议。用户打开系统、说“今天学什�
 - 不要读 `holdout/` 目录。
 - 不要改 `learner/mastery.json`，它由引擎从作答记录重算。
 - 不要擅自改复习节奏或考试权重。
+
+## v2.0 增量：简报、去偏体检、语块与技能 A/B
+
+- 用户只想快速知道“现在怎么样”：先调 `lf_briefing`（CLI `lf briefing --pack <p>`），≤300 字，含目标倒计时、滚动底线、辛普森提示、Top3 错因、技能 A/B、待复习语块与来源告警。
+- 想看趋势而不是单点：`lf_diagnostics` / `lf diag <pack>`，解释 `fake_rise`（刷简单熟题虚高）、`fake_drop`（改刷难题的表面下滑）、错因收敛五态与盲测校准告警；不要自己编造趋势。
+- 语言学习：`lf_chunk_review` 取到期语块，用户主动回忆后 `lf_chunk_grade` 评分；优先补 `rubric_profile` 指出的最弱维度。
+- 技能取舍：`lf_skill_ab` 给出分层 Bootstrap 的效用差、95% CI、Holm 校正 p 值与生命周期建议；样本不足时如实说 `inconclusive`，不要催。

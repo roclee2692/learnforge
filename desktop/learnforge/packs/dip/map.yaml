@@ -1,0 +1,31 @@
+chapters:
+  - id: dip.core
+    name: 核心物理直觉与算法主干（必会）
+    concepts:
+      - id: dip.conv
+        name: 空间滤波、卷积与相关核设计
+        tier: core
+        prereq: []
+      - id: dip.edge
+        name: 梯度、Sobel/Laplacian 与 Canny 边缘检测
+        tier: core
+        prereq: [dip.conv]
+      - id: dip.freq
+        name: 二维傅里叶频谱与低通/高通滤波直觉
+        tier: core
+        prereq: [dip.conv]
+  - id: dip.exam
+    name: 考试高频手算（应试速通）
+    concepts:
+      - id: dip.hist
+        name: 离散直方图均衡化与规定化手算
+        tier: exam_only
+        prereq: []
+  - id: dip.lookup
+    name: 现学现卖（工程 API 索引）
+    concepts:
+      - id: dip.opencv_api
+        name: OpenCV 函数参数与颜色通道 BGR 细节
+        tier: lookup
+        prereq: [dip.conv]
+        lookup_note: "cv2.imread 默认 BGR、plt.imshow 期望 RGB；其余参数用时查文档即可，不必死背。"

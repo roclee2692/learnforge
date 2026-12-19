@@ -1,0 +1,5 @@
+name: 编译原理
+mode: exam
+exam_date: null
+textbook: 陈火旺《程序设计语言编译原理》第3版 / 龙书（假设，待确认；换教材后按目录改 map.yaml）
+scope: null

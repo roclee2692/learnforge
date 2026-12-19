@@ -1,0 +1,5 @@
+name: 计算机网络
+mode: exam            # exam：以盲测分为验收；growth：以项目和面试为验收
+exam_date: null       # 拿到考试日期后：lf pack cn set exam_date 2027-01-10
+textbook: 谢希仁《计算机网络》第8版（假设，待确认；换教材后按目录改 map.yaml）
+scope: null           # 老师划的范围

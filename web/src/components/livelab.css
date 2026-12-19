@@ -1,0 +1,41 @@
+.live-lab{max-width:590px;margin:16px 0;background:linear-gradient(150deg,var(--lf-accent-soft),var(--lf-surface) 39%);padding:22px;border:1px solid var(--lf-line-strong);border-radius:19px;line-height:1.65;overflow-wrap:anywhere}
+.live-lab h3{font-size:21px;margin:6px 0}
+.live-lab small{color:var(--lf-ink-2);display:block;font-size:12px}
+.live-lab p,.live-lab blockquote{font-size:14px;margin:12px 0;color:var(--lf-ink-2)}
+.live-lab label{display:block;font-size:14px;font-weight:600;margin:12px 0}
+.live-lab :is(input,textarea){display:block;width:100%;margin:8px 0;accent-color:var(--lf-accent)}
+.live-lab textarea{border-radius:10px;border:1px solid var(--lf-line-strong);padding:12px;background:var(--lf-bg);min-height:86px;font-weight:400}
+.live-lab svg{width:100%;display:block}
+.lab-read{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
+.lab-read b{font-size:26px;color:var(--lf-accent)}
+.mentor-bar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:7px}
+.mentor-bar :is(button,select),.live-lab button{border:1px solid var(--lf-line);background:var(--lf-surface);color:var(--lf-accent-ink);font-size:13px;border-radius:10px;padding:7px 10px;font-weight:600;max-width:100%}
+.mentor-bar select{max-width:165px}
+.live-lab button{margin:12px 8px 0 0}
+.mentor-bar button:is(:hover,[aria-pressed=true]),.live-lab button:last-child{background:#504eea;color:white}
+.mentor-bar button:disabled,.live-lab button:disabled{opacity:.5}
+.forge .connect-api,.mentor-bar .connect-api,.forge .connect-api:hover:enabled{color:white;background:#514ce4;padding:9px 13px;font-weight:650}
+.provider-choices{display:grid;grid-template-columns:1fr 1fr;margin:12px 0;gap:10px}
+.provider-choices button{padding:14px 10px;font-size:15px;text-align:left}
+.provider-choices small{display:block;color:inherit;font-weight:400}
+.api-dialog .accent{display:block;width:100%;margin:18px 0 6px;padding:12px;font-size:15px}
+.api-dialog [role=alert]{color:var(--lf-danger)}
+@media(max-width:1100px){.mast nav button{padding:6px}.mast nav svg,.mast .utils span{display:none}}
+@media(max-width:440px){.forge .wordmark{font-size:16px;gap:3px}.forge .connect-api{padding:7px;font-size:12px}.mast .utils{gap:1px}.mast .utils button{padding:6px}}
+.api-dialog .provider-choices{grid-template-columns:repeat(3,minmax(0,1fr))}
+.api-dialog .provider-choices button[aria-pressed=true] small,.api-dialog .provider-choices button:hover small{color:white}
+.api-dialog details,.api-dialog label{display:block;margin:14px 0}
+.api-dialog summary{cursor:pointer;color:var(--lf-accent)}
+.api-dialog textarea{font:13px/1.5 monospace;height:112px}
+.api-dialog .accept-host input{display:inline;width:auto;margin:4px}
+.api-dialog [role=alert]{padding:10px;background:var(--lf-danger-soft);border-radius:9px}
+.dial label,.help-turn{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dial label{justify-content:space-between;margin-bottom:0}
+.live-lab .dial input[type=number]{display:inline-block;width:110px;background:var(--lf-surface);padding:6px 9px;border:1px solid var(--lf-line-strong);border-radius:9px;margin:0}
+.live-lab .dial input[type=range]{margin:6px 0}
+.compare-live{margin:14px 0;padding:12px 16px;border-radius:12px;background:var(--lf-surface-2);display:grid;gap:5px;font-size:14px}
+.compare-live span{color:var(--lf-accent-ink)}
+.help-turn button{border:1px solid var(--lf-line-strong);background:transparent;color:var(--lf-ink-2);border-radius:18px;padding:5px 11px;font-size:13px}
+.help-turn button:hover{color:var(--lf-accent);background:var(--lf-accent-soft)}
+.live-lab>small{margin:8px 0}
+.live-lab svg{max-height:175px}

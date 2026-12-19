@@ -1,0 +1,46 @@
+.forge .lens-entry,.lives .revisit{padding:12px 18px;border-radius:14px;margin:0 0 12px;background:var(--lf-accent-soft);color:var(--lf-accent-ink);font-weight:600}
+.lens{height:100dvh;overflow:auto;background:var(--lf-bg);color:var(--lf-ink);font:15px/1.7 var(--lf-font-body);overflow-wrap:anywhere}
+.lens *{box-sizing:border-box}
+.lens header,.lens-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.lens header{padding:11px 4%;border-bottom:1px solid var(--lf-line)}
+.lens header button:nth-child(2),.lens-row>:first-child{margin-right:auto}
+.lens :is(button,select,textarea,input){font:inherit;color:inherit;background:var(--lf-surface);border:1px solid var(--lf-line-strong);border-radius:10px;padding:6px 13px;max-width:100%;min-width:0}
+.lens select{width:174px}
+.lens :is(button,summary,select){cursor:pointer;font-size:14px}
+.lens button:disabled{opacity:.6;cursor:default}
+.lens button:hover:not(:disabled),.lens button[aria-pressed=true]{border-color:var(--lf-accent-ink);color:var(--lf-accent-ink);background:var(--lf-accent-soft)}
+.lens-body{width:min(980px,94%);margin:20px auto 80px}
+.lens h1,.lens h2,.lens .opening{font-family:Georgia,"Songti SC",serif}
+.lens h1{font-size:32px;margin:0}
+.lens h1 span{font-size:16px;font-weight:400;letter-spacing:3px;margin-left:10px}
+.lens h2{font-size:20px;line-height:1.5;margin:20px 0 12px}
+.lens small,.lens span,.lens summary{color:var(--lf-ink-2)}
+.lens small{display:block;font-size:13px}
+.lens-cases,.voices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0}
+.lens-cases button{padding:0 0 9px;text-align:left;overflow:hidden}
+.lens-cases button[aria-pressed=true]{box-shadow:0 0 0 1px var(--lf-accent-ink)}
+.lens-cases svg{display:block;width:100%;margin-bottom:6px}
+.lens-cases :is(b,small){padding:0 12px}
+.lens-cases b{font-size:16px}
+.lens section{background:var(--lf-surface);border-radius:20px;padding:22px clamp(14px,3vw,36px);border:1px solid var(--lf-line)}
+.lens p{margin:9px 0;white-space:pre-line}
+.lens .opening{font-size:18px;margin-top:0}
+.lens details{border-top:1px solid var(--lf-line);padding:10px 0 0;margin:12px 0}
+.lens a,.lens summary:hover,.lens .connect{color:var(--lf-accent-ink)}
+.lens textarea{width:100%;min-height:86px;padding:12px;resize:vertical;background:var(--lf-bg);margin-bottom:8px}
+.lens .play{color:#fff;background:#245f56;padding:10px 24px;font-weight:600}
+.voices{grid-template-columns:repeat(3,minmax(0,1fr))}
+.lens article,.lens blockquote{background:var(--lf-surface-2);padding:15px;border-radius:12px;margin:0 0 12px;border-top:3px solid #528e82}
+.lens article:nth-child(2){border-color:#cc985e}
+.lens article:nth-child(3){border-color:#8786b9}
+.lens [role=alert]{position:sticky;bottom:10px;background:var(--lf-danger-soft);color:var(--lf-danger);padding:12px}
+@media(max-width:690px){
+.lens-cases{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.lens .voices{grid-template-columns:100%}
+.lens header{gap:4px;padding:8px}
+.lens header button,.lens .actors button{padding:5px;font-size:13px}
+.lens h1{font-size:26px}
+.lens .actors b{width:100%}
+.lens-cases b{font-size:14px}
+.lens-cases :is(b,small){padding:0 6px}
+}

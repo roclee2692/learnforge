@@ -1,0 +1,291 @@
+.lf-lesson {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--lf-ink);
+  font-family:
+    -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    "Hiragino Sans GB",
+    "Noto Sans CJK SC",
+    "Noto Sans",
+    "Segoe UI",
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
+  font-size: 1rem;
+  line-height: 1.78;
+  letter-spacing: 0.01em;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  font-kerning: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-break: strict;
+  hyphens: auto;
+}
+
+.lf-lesson *,
+.lf-lesson *::before,
+.lf-lesson *::after {
+  box-sizing: border-box;
+}
+
+.lf-lesson .lf-block {
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lf-lesson .lf-block + .lf-block {
+  margin-top: 0.9rem;
+}
+
+.lf-lesson .lf-block.lf-title {
+  font-family: var(--lf-font-display), "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  font-size: 1.24em;
+  font-weight: 680;
+  line-height: 1.38;
+  letter-spacing: -0.01em;
+  color: var(--lf-ink);
+  margin-top: 1.45rem;
+  margin-bottom: 0.35rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--lf-line);
+}
+
+.lf-lesson .lf-block.lf-title:first-child {
+  margin-top: 0;
+}
+
+.lf-lesson .lf-block.lf-p {
+  color: var(--lf-ink);
+  line-height: 1.82;
+}
+
+.lf-lesson .lf-block.lf-note {
+  padding: 0.75rem 0.95rem;
+  border-radius: 0.625rem;
+  background: var(--lf-info-soft);
+  border: 1px solid var(--lf-line);
+  border-left: 3px solid var(--lf-info);
+  color: var(--lf-ink);
+  font-size: 0.95em;
+  line-height: 1.72;
+}
+
+.lf-lesson .lf-block.lf-example {
+  padding: 0.8rem 1rem;
+  border-radius: 0.625rem;
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-line);
+  border-left: 3px solid var(--lf-accent-ink);
+  color: var(--lf-ink);
+  line-height: 1.85;
+}
+
+.lf-lesson .lf-block.lf-quote {
+  padding: 0.55rem 0.95rem;
+  border-left: 3px solid var(--lf-line);
+  color: var(--lf-ink-2);
+  font-size: 0.96em;
+  line-height: 1.76;
+}
+
+.lf-lesson .lf-run {
+  display: inline;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-variant-ligatures: common-ligatures;
+}
+
+.lf-lesson .lf-run.t-plain {
+  color: inherit;
+}
+
+.lf-lesson .lf-run.t-key {
+  color: var(--lf-accent-ink);
+}
+
+.lf-lesson .lf-run.t-good {
+  color: var(--lf-ok);
+}
+
+.lf-lesson .lf-run.t-bad {
+  color: var(--lf-danger);
+}
+
+.lf-lesson .lf-run.t-warn {
+  color: var(--lf-amber);
+}
+
+.lf-lesson .lf-run.t-info {
+  color: var(--lf-info);
+}
+
+.lf-lesson .lf-run.s-sm {
+  font-size: 0.875em;
+  line-height: 1.65;
+  color: var(--lf-ink-2);
+}
+
+.lf-lesson .lf-run.s-sm.t-key {
+  color: var(--lf-accent-ink);
+}
+
+.lf-lesson .lf-run.s-sm.t-good {
+  color: var(--lf-ok);
+}
+
+.lf-lesson .lf-run.s-sm.t-bad {
+  color: var(--lf-danger);
+}
+
+.lf-lesson .lf-run.s-sm.t-warn {
+  color: var(--lf-amber);
+}
+
+.lf-lesson .lf-run.s-sm.t-info {
+  color: var(--lf-info);
+}
+
+.lf-lesson .lf-run.s-md {
+  font-size: 1em;
+}
+
+.lf-lesson .lf-run.s-lg {
+  font-size: 1.18em;
+  line-height: 1.65;
+  font-weight: 560;
+}
+
+.lf-lesson .lf-run.s-xl {
+  font-family: var(--lf-font-display), "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  font-size: 1.38em;
+  line-height: 1.36;
+  font-weight: 660;
+  letter-spacing: -0.01em;
+}
+
+.lf-lesson .lf-run.f-normal {
+  font-weight: inherit;
+  text-decoration: none;
+}
+
+.lf-lesson .lf-run.f-bold {
+  font-weight: 680;
+}
+
+.lf-lesson .lf-run.f-mark {
+  padding: 0.08em 0.34em;
+  margin: 0 0.04em;
+  border-radius: 0.32em;
+  background: var(--lf-accent-soft);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.lf-lesson .lf-run.f-mark.t-good {
+  background: var(--lf-ok-soft);
+}
+
+.lf-lesson .lf-run.f-mark.t-bad {
+  background: var(--lf-danger-soft);
+}
+
+.lf-lesson .lf-run.f-mark.t-warn {
+  background: var(--lf-amber-soft);
+}
+
+.lf-lesson .lf-run.f-mark.t-info {
+  background: var(--lf-info-soft);
+}
+
+.lf-lesson .lf-run.f-del,
+.lf-lesson .lf-run.f-ins {
+  line-height: 1.75;
+  padding: 0.06em 0.3em;
+  margin: 0 0.04em;
+  border-radius: 5px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.lf-lesson .lf-run.f-del {
+  text-decoration-line: line-through;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: color-mix(in srgb, var(--lf-danger) 72%, transparent);
+  background: color-mix(in srgb, var(--lf-danger-soft) 72%, transparent);
+}
+
+.lf-lesson .lf-run.f-ins {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.24em;
+  text-decoration-skip-ink: auto;
+  text-decoration-color: var(--lf-ok);
+  background: color-mix(in srgb, var(--lf-ok-soft) 72%, transparent);
+}
+
+.lf-lesson .lf-run.f-ins.t-key {
+  text-decoration-color: var(--lf-accent-ink);
+}
+
+.lf-lesson .lf-run.f-ins.t-warn {
+  text-decoration-color: var(--lf-amber);
+}
+
+.lf-lesson .lf-run.f-ins.t-info {
+  text-decoration-color: var(--lf-info);
+}
+
+@media (max-width: 480px) {
+  .lf-lesson {
+    font-size: 0.96875rem;
+    line-height: 1.74;
+  }
+
+  .lf-lesson .lf-block + .lf-block {
+    margin-top: 0.78rem;
+  }
+
+  .lf-lesson .lf-block.lf-title {
+    font-size: 1.16em;
+    margin-top: 1.2rem;
+  }
+
+  .lf-lesson .lf-block.lf-note,
+  .lf-lesson .lf-block.lf-example {
+    padding: 0.68rem 0.82rem;
+  }
+
+  .lf-lesson .lf-block.lf-quote {
+    padding: 0.45rem 0.78rem;
+  }
+
+  .lf-lesson .lf-run.s-xl {
+    font-size: 1.28em;
+  }
+}
+
+.lesson-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 6px 0 10px;
+  color: var(--lf-ink-2);
+  font-size: 12px;
+}
+.lesson-demo {
+  border: 1px solid var(--lf-line-strong);
+  border-radius: 999px;
+  padding: 6px 13px;
+  background: var(--lf-accent-soft);
+  color: var(--lf-accent-ink);
+  font-weight: 650;
+}
+.lesson-demo:hover { border-color: var(--lf-accent); }
+.lesson-demo:disabled { opacity: .6; cursor: default; }

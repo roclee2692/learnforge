@@ -1,0 +1,14 @@
+.d-bar,.d-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0}
+.d-bar button,.lf-dialogue button{border:none;padding:6px 12px;border-radius:9px;color:var(--lf-accent-ink);background:var(--lf-accent-soft);font-size:13px;font-weight:600}
+.d-bar button:hover,.lf-dialogue button:hover,.lf-dialogue button[aria-pressed=true],.lf-dialogue .accent{background:#504eea;color:white}
+.lf-dialogue button:disabled{opacity:.48;cursor:default}
+.lf-dialogue small,.d-bar small{color:var(--lf-ink-3);font-size:12px}
+.lf-dialogue{position:fixed;box-sizing:border-box;margin:auto;width:min(560px,95vw);max-height:88dvh;border:1px solid var(--lf-line);border-radius:22px;background:var(--lf-surface);color:var(--lf-ink);padding:18px 27px;box-shadow:0 25px 70px #171a4630;line-height:1.7;overflow-wrap:anywhere}
+.lf-dialogue::backdrop{background:#11183766;backdrop-filter:blur(4px)}
+.lf-dialogue .d-row:first-child{justify-content:space-between}
+.lf-dialogue :is(input,textarea){display:block;width:100%;padding:12px;margin:10px 0;border:1px solid var(--lf-line-strong);background:var(--lf-surface);border-radius:12px}
+.lf-dialogue textarea{min-height:94px;resize:vertical}
+.lf-dialogue blockquote,.lf-dialogue p{white-space:pre-wrap;margin:12px 0}
+.lf-dialogue blockquote{border-left:3px solid var(--lf-accent);border-radius:0 10px 10px 0;background:var(--lf-surface-2);padding:12px 15px;max-height:24vh;overflow:auto}
+.lf-dialogue article{padding:15px 0;border-top:1px solid var(--lf-line)}
+@media(max-width:650px){.chat-view .chat-header{flex-wrap:wrap}.chat-view .chat-header-actions{flex:1 1 100%}.chat-header-actions .lf-btn{padding:5px 8px}}

@@ -1,0 +1,27 @@
+# 能力地图：章节 → 知识点 → 前置依赖
+chapters:
+  - id: ds.linear
+    name: 线性表与串
+    concepts:
+      - {id: ds.linear.list, name: 顺序表与链表}
+      - {id: ds.string.kmp, name: 串模式匹配 KMP/nextval, prereq: [ds.linear.list]}
+  - id: ds.tree
+    name: 树与二叉树
+    concepts:
+      - {id: ds.tree.basic, name: 二叉树性质与遍历, prereq: [ds.linear.list]}
+      - {id: ds.tree.avl, name: AVL 平衡二叉树, prereq: [ds.tree.basic]}
+      - {id: ds.tree.rb, name: 红黑树, prereq: [ds.tree.avl]}
+      - {id: ds.tree.btree, name: B 树/B+ 树, prereq: [ds.tree.basic]}
+      - {id: ds.tree.huffman, name: 哈夫曼树与编码, prereq: [ds.tree.basic]}
+  - id: ds.graph
+    name: 图
+    concepts:
+      - {id: ds.graph.basic, name: 图存储与遍历, prereq: [ds.linear.list]}
+      - {id: ds.graph.mst, name: 最小生成树 Prim/Kruskal, prereq: [ds.graph.basic]}
+      - {id: ds.graph.aoe, name: 拓扑排序与 AOE 关键路径, prereq: [ds.graph.basic]}
+      - {id: ds.graph.shortest, name: 最短路 Bellman-Ford/Floyd, prereq: [ds.graph.basic]}
+      - {id: ds.graph.flow, name: 最大流与最小割, prereq: [ds.graph.shortest]}
+  - id: ds.sort
+    name: 排序
+    concepts:
+      - {id: ds.sort.internal, name: 插入/希尔/堆/快排/归并/基数排序, prereq: [ds.linear.list]}
