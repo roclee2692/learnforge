@@ -1,0 +1,565 @@
+{
+  "phase": "after",
+  "records": [
+    {
+      "case": "enter-next-q5-q6",
+      "key": "Enter",
+      "start": 5,
+      "end": 6,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-next-q5-q6-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "H2",
+          "id": "cards-question",
+          "text": "Translate into English: 几个月后，我终于能独立解决这些问题了，我为自己感到骄傲。",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-next-q5-q6-after.png"
+      }
+    },
+    {
+      "case": "enter-previous-q2-q1",
+      "key": "Enter",
+      "start": 2,
+      "end": 1,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-previous-q2-q1-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "H2",
+          "id": "cards-question",
+          "text": "My teacher recommended some books ____ me.（请用“向某人推荐某物”的结构，明确 me 是接收推荐的人。）",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-previous-q2-q1-after.png"
+      }
+    },
+    {
+      "case": "enter-next-q3-q4",
+      "key": "Enter",
+      "start": 3,
+      "end": 4,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-next-q3-q4-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-next-q3-q4-after.png"
+      }
+    },
+    {
+      "case": "enter-previous-q4-q3",
+      "key": "Enter",
+      "start": 4,
+      "end": 3,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-previous-q4-q3-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-previous-q4-q3-after.png"
+      }
+    },
+    {
+      "case": "enter-leave-first-q1-q2",
+      "key": "Enter",
+      "start": 1,
+      "end": 2,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-leave-first-q1-q2-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-leave-first-q1-q2-after.png"
+      }
+    },
+    {
+      "case": "enter-leave-last-q6-q5",
+      "key": "Enter",
+      "start": 6,
+      "end": 5,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-leave-last-q6-q5-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-leave-last-q6-q5-after.png"
+      }
+    },
+    {
+      "case": "enter-direct-q3-q1",
+      "key": "Enter",
+      "start": 3,
+      "end": 1,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "1",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-direct-q3-q1-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "1",
+          "class": "",
+          "disabled": false,
+          "current": "step",
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-direct-q3-q1-after.png"
+      }
+    },
+    {
+      "case": "enter-direct-q1-q6",
+      "key": "Enter",
+      "start": 1,
+      "end": 6,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "6",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-direct-q1-q6-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "6",
+          "class": "",
+          "disabled": false,
+          "current": "step",
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-direct-q1-q6-after.png"
+      }
+    },
+    {
+      "case": "enter-direct-q6-q3",
+      "key": "Enter",
+      "start": 6,
+      "end": 3,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "3",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-direct-q6-q3-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "3",
+          "class": "",
+          "disabled": false,
+          "current": "step",
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/enter-direct-q6-q3-after.png"
+      }
+    },
+    {
+      "case": "space-next-q5-q6",
+      "key": "Space",
+      "start": 5,
+      "end": 6,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-next-q5-q6-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "H2",
+          "id": "cards-question",
+          "text": "Translate into English: 几个月后，我终于能独立解决这些问题了，我为自己感到骄傲。",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-next-q5-q6-after.png"
+      }
+    },
+    {
+      "case": "space-previous-q2-q1",
+      "key": "Space",
+      "start": 2,
+      "end": 1,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-previous-q2-q1-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "H2",
+          "id": "cards-question",
+          "text": "My teacher recommended some books ____ me.（请用“向某人推荐某物”的结构，明确 me 是接收推荐的人。）",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-previous-q2-q1-after.png"
+      }
+    },
+    {
+      "case": "space-next-q3-q4",
+      "key": "Space",
+      "start": 3,
+      "end": 4,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-next-q3-q4-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-next-q3-q4-after.png"
+      }
+    },
+    {
+      "case": "space-previous-q4-q3",
+      "key": "Space",
+      "start": 4,
+      "end": 3,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-previous-q4-q3-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-previous-q4-q3-after.png"
+      }
+    },
+    {
+      "case": "space-leave-first-q1-q2",
+      "key": "Space",
+      "start": 1,
+      "end": 2,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-leave-first-q1-q2-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-leave-first-q1-q2-after.png"
+      }
+    },
+    {
+      "case": "space-leave-last-q6-q5",
+      "key": "Space",
+      "start": 6,
+      "end": 5,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-leave-last-q6-q5-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-leave-last-q6-q5-after.png"
+      }
+    },
+    {
+      "case": "space-direct-q3-q1",
+      "key": "Space",
+      "start": 3,
+      "end": 1,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "1",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-direct-q3-q1-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "1",
+          "class": "",
+          "disabled": false,
+          "current": "step",
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-direct-q3-q1-after.png"
+      }
+    },
+    {
+      "case": "space-direct-q1-q6",
+      "key": "Space",
+      "start": 1,
+      "end": 6,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "6",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-direct-q1-q6-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "6",
+          "class": "",
+          "disabled": false,
+          "current": "step",
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-direct-q1-q6-after.png"
+      }
+    },
+    {
+      "case": "space-direct-q6-q3",
+      "key": "Space",
+      "start": 6,
+      "end": 3,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "3",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-direct-q6-q3-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "3",
+          "class": "",
+          "disabled": false,
+          "current": "step",
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/after/space-direct-q6-q3-after.png"
+      }
+    }
+  ],
+  "failures": [],
+  "pageErrors": []
+}

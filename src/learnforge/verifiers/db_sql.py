@@ -103,15 +103,17 @@ def _authorizer(action, arg1, arg2, dbname, source):
     return sqlite3.SQLITE_OK
 
 
-def _run(setup: str, sql: str, check_tables: list | None):
+def _run(setup: str, sql: str, check_tables: list | None, instruction_budget: int | None = None):
     con = sqlite3.connect(":memory:")
     try:
         con.set_authorizer(_authorizer)
         steps = [0]
 
+        budget = instruction_budget or _SQL_BUDGET
+
         def progress():
             steps[0] += 1
-            return 1 if steps[0] > _SQL_BUDGET else 0
+            return 1 if steps[0] > budget else 0
         con.set_progress_handler(progress, 10000)
         con.executescript(setup)
         cur = con.cursor()
@@ -137,22 +139,29 @@ def _run(setup: str, sql: str, check_tables: list | None):
         con.close()
 
 
-def run_sql(sql: str, dataset: str, limit: int = 30) -> dict:
+def _setup_text(dataset) -> str:
+    if isinstance(dataset, str) and ("\n" in dataset or dataset.lstrip().upper().startswith("CREATE TABLE")):
+        return dataset
+    return Path(dataset).read_text(encoding="utf-8")
+
+
+def run_sql(sql: str, dataset: str, limit: int = 30, instruction_budget: int | None = None) -> dict:
     """在某个数据集上执行一条查询，返回结果（用于讲解时“跑给你看”）。"""
-    res = _run(Path(dataset).read_text(encoding="utf-8"), sql, None)
+    res = _run(_setup_text(dataset), sql, None, instruction_budget)
     if "rows" in res:
         res["rows"] = res["rows"][:limit]
     return res
 
 
-def grade_sql(given: str, reference: str, datasets: list, check_tables: list | None = None) -> dict:
+def grade_sql(given: str, reference: str, datasets: list, check_tables: list | None = None,
+              instruction_budget: int | None = None) -> dict:
     """在每个数据集上比对作答与参考答案。参考答案有外层 ORDER BY 时比较顺序，否则按多重集合比较。"""
     ordered = _has_top_order_by(reference)
     details = []
     for ds in datasets:
-        setup = Path(ds).read_text(encoding="utf-8")
-        ref = _run(setup, reference, check_tables)
-        got = _run(setup, given, check_tables)
+        setup = _setup_text(ds)
+        ref = _run(setup, reference, check_tables, instruction_budget)
+        got = _run(setup, given, check_tables, instruction_budget)
         name = Path(ds).stem
         if "error" in ref:
             raise ValueError(f"参考答案在 {name} 上执行失败：{ref['error']}")

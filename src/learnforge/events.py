@@ -119,6 +119,7 @@ def read_since(root: Path, last_id: int = 0, *, limit: int = MAX_REPLAY) -> tupl
         return [], False
     events: list[dict] = []
     total_after = 0
+    first_retained = None
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
@@ -132,8 +133,15 @@ def read_since(root: Path, last_id: int = 0, *, limit: int = MAX_REPLAY) -> tupl
             continue
         if not isinstance(obj, dict) or not isinstance(obj.get("id"), int):
             continue
+        if first_retained is None:
+            first_retained = obj["id"]
         if obj["id"] > last_id:
             total_after += 1
             if len(events) < limit:
                 events.append(obj)
-    return events, total_after > limit
+    # A cursor older than the retained stream is a real event gap, not merely
+    # a page-size truncation. Callers must resynchronize instead of skipping.
+    gap = first_retained is not None and last_id > 0 and first_retained > last_id + 1
+    if last_id == 0 and first_retained is not None and first_retained > 1:
+        gap = True
+    return events, total_after > limit or gap

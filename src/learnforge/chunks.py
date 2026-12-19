@@ -233,6 +233,21 @@ def _state_from_events(events: list[dict]) -> dict:
             "interval_days": interval}
 
 
+def due_count(data: Data, pack: str, *, now=None) -> int:
+    """只计算到期数量，不做全量排序/深拷贝；供 overview 热路径使用。"""
+    at = _as_dt(now)
+    cards = list_chunks(data, pack)
+    evs = _events(data, pack)
+    n = 0
+    for card in cards:
+        st = _state_from_events(evs.get(card["id"], []))
+        created = _as_dt(card.get("created") or at)
+        due = date.fromisoformat(st["due"]) if st["due"] else created.date()
+        if due <= at.date() or st["reps"] == 0:
+            n += 1
+    return n
+
+
 def review_chunks(data: Data, pack: str, *, count: int = 10, now=None) -> dict:
     if not isinstance(count, int) or isinstance(count, bool) or count < 1:
         raise LFError("count 必须是正整数")

@@ -7,16 +7,26 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import os
+import uuid
+from .store import atomic_write_text
+from importlib import resources
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import (book, chunks as chunklib, diagnostics, doctor as doctor_mod,
-               funnel, grade as grading, human_skill, migrate as migration, model,
-               notebooklm, pipeline, provenance, sandbox, verifiers)
+from . import (journeys, book, chunks as chunklib, curation, diagnostics, doctor as doctor_mod,
+               funnel, grade as grading, human_skill, media_protocol, migrate as migration,
+               evidence_api31, experience_api31, learning31, model, notebooklm, pipeline, projection31, provenance, sandbox, sql31, stream_api31, submissions31, sync_api31, teaching_scripts,
+               ui_bridge, verifiers)
 from .store import Data, LFError, append_jsonl, file_lock, now, read_jsonl, repair_jsonl, stamp
 
 UI_URI = "ui://learnforge/app.html"
+
+
+def _cases() -> dict:
+    return json.loads(resources.files("learnforge").joinpath("fixtures/cases.json").read_text(encoding="utf-8"))
 
 
 def _public(q: dict) -> dict:
@@ -94,43 +104,24 @@ def hint(data: Data, q: str, level: int = 1) -> dict:
 
 # ---------------------------------------------------------------- 提交与记录
 
-def submit(data: Data, answers: list) -> dict:
-    """批量提交：客观题当场判分并记账；主观题记为待批改，返回评分要点给模型。"""
-    results, pending = [], []
-    open_err = data.open_errors()
+def submit(data: Data, answers: list, idempotency_key: str | None = None) -> dict:
+    """Atomically submit a mixed batch and return its durable receipt.
+
+    Objective attempts and subjective pending events share the same commit
+    journal.  No client-provided score is accepted for an objective question.
+    """
+    if not isinstance(answers, list) or not 1 <= len(answers) <= 200:
+        raise LFError("请提交 1 至 200 个作答")
     for a in answers:
-        q = data.question(a["q"])
-        given = a.get("given")
-        item = {"q": q["id"], "type": q["type"], "score_max": q.get("score", 0)}
-        try:
-            if given in (None, "", {}, []):  # “不会，跳过”：记为 0 分，不进入待批改
-                res = {"auto": True, "correct": False, "score": 0.0, "feedback": "未作答"}
-            else:
-                res = grading.grade(data, q, given)
-        except LFError as e:  # 格式不对的单题不影响整组提交
-            item.update({"status": "invalid", "feedback": str(e)})
-            results.append(item)
-            continue
-        if not res["auto"]:
-            pending.append({"q": q["id"], "given": given, "rubric": q.get("rubric", []),
-                            "reference": q.get("answer"), "hints_used": a.get("hints", 0)})
-            item.update({"status": "pending", "reference": q.get("answer"), "explain": q.get("explain"),
-                         "rubric": q.get("rubric", [])})
-            results.append(item)
-            continue
-        rec = {"t": stamp(), "q": q["id"], "mode": a.get("mode", "quiz"), "correct": bool(res["correct"]),
-               "score": res["score"], "given": given, "hints_used": a.get("hints", 0),
-               "seconds": a.get("seconds"), "confidence": a.get("confidence")}
-        append_jsonl(data.attempts_path, rec)
-        if res["correct"] and q["id"] in open_err:
-            append_jsonl(data.errors_path, {"t": rec["t"], "q": q["id"], "event": "fix"})
-        item.update({"status": "correct" if res["correct"] else "wrong", "score": res["score"],
-                     "feedback": res.get("feedback", ""), "answer": q.get("answer"), "explain": q.get("explain")})
-        results.append(item)
-    got = sum(r["score"] * r["score_max"] for r in results if r.get("score") is not None)
-    tot = sum(r["score_max"] for r in results if r["status"] in ("correct", "wrong"))
+        if not isinstance(a, dict) or not a.get("q") or a.get("score") is not None or a.get("correct") is not None:
+            raise LFError("请提交题号和原始作答，不能指定分数")
+    logged = _log_session(data, answers, idempotency_key=idempotency_key)
+    out = dict(logged["data"])
+    results = out["results"]
+    pending = [r for r in results if r["status"] == "pending"]
+    got, tot = out["total_score"], out["total_max"]
     wrong = [r["q"] for r in results if r["status"] == "wrong"]
-    lines = [f"已判分并记入账本：客观题 {round(got, 1)}/{tot} 分。"]
+    lines = [f"提交回执 {out['session_id']}：客观题 {got:g}/{tot:g} 分；待评 {len(pending)} 题。"]
     for r in results:
         mark = {"correct": "✓", "wrong": "✗", "pending": "待批改", "invalid": "格式不对，未记录"}[r["status"]]
         lines.append(f"- {r['q']} {mark} {r.get('feedback', '')}")
@@ -138,11 +129,9 @@ def submit(data: Data, answers: list) -> dict:
         lines.append("答错的题需要标错因（lf_tag_error，固定词表：" + "、".join(model.CAUSES) + "），"
                      "拿不准时先问用户一句。")
     if pending:
-        lines.append("主观题请按 rubric 逐条打分后调用 lf_grade_subjective：" +
-                     json.dumps(pending, ensure_ascii=False))
-    return {"text": "\n".join(lines),
-            "data": {"view": "result", "results": results, "got": round(got, 1), "total": tot,
-                     "causes": model.CAUSE_NAMES}}
+        lines.append("主观题已持久化到待评队列；可按 rubric 评审：" + json.dumps(pending, ensure_ascii=False))
+    out.update(view="result", got=round(got, 1), total=tot, causes=model.CAUSE_NAMES)
+    return {"text": "\n".join(lines), "data": out}
 
 
 def grade_answer(data: Data, q: str, given) -> dict:
@@ -155,20 +144,45 @@ def grade_answer(data: Data, q: str, given) -> dict:
 
 
 def grade_subjective(data: Data, q: str, score: float, given: str = "", cause: str | None = None,
-                     detail: str = "", feedback: str = "") -> dict:
+                     detail: str = "", feedback: str = "", pending_id: str = "",
+                     idempotency_key: str | None = None) -> dict:
     qq = data.question(q)
+    if _objective(qq):
+        raise LFError("客观题不允许外部评分")
+    if cause and cause not in model.CAUSES:
+        raise LFError("错因无效")
     if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1:
         raise LFError("score 是 0~1 的得分率")
-    ts = stamp()
-    rec = {"t": ts, "q": q, "mode": "quiz", "correct": score >= 0.999, "score": float(score), "given": given,
-           "hints_used": 0, "grader": "model", "feedback": feedback}
-    append_jsonl(data.attempts_path, rec)
-    if score >= 0.999 and q in data.open_errors():
-        append_jsonl(data.errors_path, {"t": ts, "q": q, "event": "fix"})
-    if cause:
-        tag_error(data, q, cause, detail)
+    pending = next((r for r in reversed(review_queue(data))
+                    if r["q"] == q and (not pending_id or r["pending_id"] == pending_id)), None)
+    if pending_id and not pending:
+        raise LFError("待评记录不存在或已处理")
+    if pending and not given:
+        given = pending.get("given") or ""
+    review_id = "review:" + uuid.uuid4().hex
+    review = {"event": "graded", "review_id": review_id, "q": q, "score": float(score),
+              "source": "model", "feedback": feedback, "basis": {"detail": detail},
+              "pending_id": pending.get("pending_id") if pending else None, "status": "active",
+              "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    extra, links = [("reviews", review)], {q: {"review": review}}
+    if pending:
+        extra.insert(0, ("review_queue", {"event": "graded", "pending_id": pending["pending_id"],
+                                         "review_id": review_id, "q": q}))
+        links[q].update(pending_id=pending["pending_id"], question_version=pending["question_version"])
+    logged = _log_session(data, [dict(q=q, mode="model", score=score, given=given, cause=cause,
+                                      detail=detail, feedback=feedback)],
+                          idempotency_key=idempotency_key, extra_writes=extra, review_links=links)
+    actual_review_id = review_id
+    if logged["data"].get("idempotent"):
+        attempt_id = next((r.get("attempt_id") for r in logged["data"].get("results", []) if r.get("q") == q), None)
+        original = next((a for a in read_jsonl(data.p("ledger", "attempts.jsonl"))
+                         if a.get("attempt_id") == attempt_id), None)
+        actual_review_id = (original or {}).get("review", {}).get("review_id", review_id)
     return {"text": f"{q} 记为得分率 {score:.0%}" + (f"，错因 {model.CAUSE_NAMES[cause]}" if cause else ""),
-            "data": {"q": q, "score": float(score), "score_max": qq.get("score"), "fixed": score >= 0.999}}
+            "data": {"q": q, "score": float(score), "score_max": qq.get("score"),
+                     "fixed": score >= 0.999, "review_id": actual_review_id,
+                     "pending_id": pending.get("pending_id") if pending else None,
+                     "receipt": logged["data"].get("receipt")}}
 
 
 def tag_error(data: Data, q: str, cause: str, detail: str = "") -> dict:
@@ -181,9 +195,12 @@ def tag_error(data: Data, q: str, cause: str, detail: str = "") -> dict:
 
 
 def explain_context(data: Data, q: str) -> dict:
-    """讲题素材：题目、参考答案、解析、用户最近一次作答、验算器逐步过程。模型据此讲解。"""
+    """Post-submission teaching material; never a pre-answer side channel."""
     qq = data.question(q)
     last = next((a for a in reversed(data.attempts()) if a["q"] == q), None)
+    pending = next((p for p in reversed(review_queue(data)) if p["q"] == q), None)
+    if last is None and pending is None:
+        raise LFError("提交本题后才能查看答案、评分依据或讲题上下文")
     traces = []
     specs = qq.get("verify") or []
     for sp in specs if isinstance(specs, list) else [specs]:
@@ -557,8 +574,181 @@ def _norm_rubric(rubric) -> dict:
     return out
 
 
+def _project_commit(data, journal):
+    """The atomic journal is the commit point. Projections can be replayed after interruption."""
+    if not journal.exists():
+        return
+    batch = json.loads(journal.read_text(encoding="utf-8"))
+    for i, (stream, row) in enumerate(batch["writes"]):
+        path = data.p("ledger", stream + ".jsonl")
+        projection_key = row.get("_idempotency_key") or f"lf31:{batch['id']}:{i}"
+        append_jsonl(path, row, idempotency_key=projection_key)
+        _crash("after_projection")
+    projection31.refresh(data, batch["writes"])
+    journal.unlink()
+
+
+def _crash(point: str):
+    """Opt-in real process death used only by the local fault contract tests."""
+    if os.environ.get("LF_BETA_CRASH_POINT") == point:
+        os._exit(87)
+
+
+def recover_session(data):
+    journal = data.p("ledger", ".committed-session.json")
+    if journal.exists():
+        with file_lock(data.p("ledger", "sessions.sessionlock")):
+            _project_commit(data, journal)
+
+
+def _objective(q):
+    return q["type"] in {"choice", "judge", "fill", "calc", "sandbox", "sql"}
+
+
+def _question_version(q: dict) -> str:
+    clean = {k: v for k, v in q.items() if not str(k).startswith("_")}
+    raw = json.dumps(clean, sort_keys=True, ensure_ascii=False, allow_nan=False, default=str).encode()
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def review_queue(data: Data) -> list:
+    """Current unresolved queue, including reviews reopened by revocation."""
+    return submissions31.pending(data)
+
+
+def recover_submissions_tool(data: Data) -> dict:
+    journal = data.p("ledger", ".committed-session.json")
+    with file_lock(data.p("ledger", "sessions.sessionlock")):
+        existed = journal.exists()
+        _project_commit(data, journal)
+        snap = submissions31.snapshot(data)
+    return {"text": "已恢复提交投影。" if existed else "没有待恢复提交；当前事实已核对。",
+            "data": {"recovered": existed, **snap}}
+
+
+def submission_snapshot_tool(data: Data, session_id: str = "", idempotency_key: str = "") -> dict:
+    # Recovery and all related reads share the writer lock. A response cannot
+    # combine new attempts with old errors or an old pending queue.
+    with file_lock(data.p("ledger", "sessions.sessionlock")):
+        _project_commit(data, data.p("ledger", ".committed-session.json"))
+        snap = submissions31.snapshot(data, session_id, idempotency_key)
+    return {"text": json.dumps(snap["progress"], ensure_ascii=False), "data": snap}
+
+
+def _event_transaction(data: Data, writes: list, key: str, digest_value, result: dict) -> dict:
+    """Commit review/lifecycle events without manufacturing an attempt."""
+    lock_target = data.p("ledger", "sessions.sessionlock")
+    journal = data.p("ledger", ".committed-session.json")
+    digest = submissions31.request_digest(digest_value)
+    with file_lock(lock_target):
+        _project_commit(data, journal)
+        if key:
+            for row in read_jsonl(data.p("ledger", "reviews.jsonl")):
+                if row.get("_idempotency_key") == key:
+                    if row.get("request_digest") != digest:
+                        raise LFError("评审操作编号已用于不同内容")
+                    return {**row.get("operation_result", result), "idempotent": True}
+        for stream, row in writes:
+            if stream == "reviews" and key:
+                row["_idempotency_key"] = key
+                row["request_digest"] = digest
+                row["operation_result"] = result
+        _crash("before_journal")
+        atomic_write_text(journal, json.dumps({"id": uuid.uuid4().hex, "writes": writes},
+                                              ensure_ascii=False, allow_nan=False))
+        _crash("after_journal")
+        _project_commit(data, journal)
+        _crash("after_commit")
+    return result
+
+
+def _find_review_attempt(data: Data, review_id: str) -> dict:
+    return next((a for a in reversed(read_jsonl(data.p("ledger", "attempts.jsonl")))
+                 if isinstance(a.get("review"), dict) and a["review"].get("review_id") == review_id), None)
+
+
+def review_revision(data: Data, review_id: str, action: str, score: float | None = None,
+                    feedback: str = "", basis: dict | None = None,
+                    reason: str = "", idempotency_key: str = "") -> dict:
+    if action not in ("revise", "revoke", "dispute"):
+        raise LFError("未知评审操作")
+    current = submissions31.current_reviews(data).get(review_id)
+    attempt = _find_review_attempt(data, review_id)
+    if not current or not attempt:
+        raise LFError("找不到评审或其原始作答")
+    if action == "revise":
+        if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1:
+            raise LFError("改判 score 必须是 0~1")
+        if not isinstance(basis, dict) or not basis:
+            raise LFError("改判必须提供新的评审依据 basis")
+    at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    event = {"review_id": review_id, "q": attempt["q"], "at": at,
+             "question_version": attempt.get("question_version"),
+             "pending_id": attempt.get("pending_id"), "source": current.get("source", "external")}
+    writes = []
+    if action == "revise":
+        event.update(event="revised", status="active", score=float(score), feedback=feedback,
+                     basis=basis, disputed=False, revision=int(current.get("revision", 0) or 0) + 1)
+        result = {"ok": True, "action": action, "review_id": review_id,
+                  "score": float(score), "revision": event["revision"]}
+        open_pending = next((p for p in review_queue(data) if p.get("pending_id") == attempt.get("pending_id")), None)
+        if open_pending:
+            writes.append(("review_queue", {"event": "graded", "pending_id": open_pending["pending_id"],
+                                           "review_id": review_id, "q": attempt["q"], "at": at}))
+    elif action == "revoke":
+        event.update(event="revoked", status="revoked", reason=reason or "评审依据被撤回")
+        pid = attempt.get("pending_id") or "pending:" + review_id
+        event["pending_id"] = pid
+        writes.append(("review_queue", {"event": "pending", "pending_id": pid, "q": attempt["q"],
+                                       "question_version": attempt.get("question_version"),
+                                       "given": attempt.get("given"), "hints_used": attempt.get("hints_used", 0),
+                                       "reason": event["reason"], "at": at}))
+        result = {"ok": True, "action": action, "review_id": review_id,
+                  "status": "unknown", "pending_id": pid}
+    else:
+        if not reason.strip():
+            raise LFError("争议复核必须说明理由")
+        event.update(event="disputed", status="active", disputed=True, reason=reason)
+        result = {"ok": True, "action": action, "review_id": review_id, "disputed": True}
+    writes.append(("reviews", event))
+    out = _event_transaction(data, writes, idempotency_key,
+                             [review_id, action, score, feedback, basis, reason], result)
+    return {"text": f"评审 {review_id} 已{ {'revise':'改判','revoke':'撤销','dispute':'标记争议'}[action] }。",
+            "data": out}
+
+
+def review_history_tool(data: Data, review_id: str = "") -> dict:
+    rows = submissions31.review_history(data, review_id)
+    return {"text": f"评审历史 {len(rows)} 条。", "data": {"count": len(rows), "history": rows}}
+
+
+def rebuild_derived_tool(data: Data) -> dict:
+    from .index_store import IndexStore
+    with file_lock(data.p("ledger", "sessions.sessionlock")):
+        _project_commit(data, data.p("ledger", ".committed-session.json"))
+        before = submissions31.snapshot(data)
+        idx = IndexStore(data.root)
+        idx.reset()
+        sync = idx.sync()
+        comparisons = {}
+        for rel in idx.candidate_files():
+            disk = read_jsonl(data.root / rel)
+            stored = idx.records(rel, sync=False)
+            comparisons[rel] = {"records": len(disk), "equal": disk == stored}
+        after = submissions31.snapshot(data)
+        equivalent = before == after and all(v["equal"] for v in comparisons.values())
+    return {"text": "派生数据已重建并逐值核对。" if equivalent else "派生重建存在差异，请查看报告。",
+            "data": {"ok": equivalent, "sync": sync, "files": comparisons,
+                     "effective_snapshot_equal": before == after}}
+
+
 def log_session(data: Data, answers: list, pack: str | None = None, skill_id: str | None = None,
                 rubric_scores: dict | None = None, idempotency_key: str | None = None) -> dict:
+    return _log_session(data, answers, pack, skill_id, rubric_scores, idempotency_key)
+
+
+def _log_session(data, answers, pack=None, skill_id=None, rubric_scores=None, idempotency_key=None,
+                 *, grades=None, original=None, extra_writes=None, review_links=None):
     """一次提交多题：确定性判分、记账、错因校验；同 Idempotency-Key 跨进程只落一次。"""
     if not isinstance(answers, list) or not answers:
         raise LFError("answers 必须是非空列表")
@@ -568,11 +758,18 @@ def log_session(data: Data, answers: list, pack: str | None = None, skill_id: st
     sessions_path = data.p("ledger", "sessions.jsonl")
     lock_target = data.p("ledger", "sessions.sessionlock")
     key = str(idempotency_key).strip() if idempotency_key else None
+    digest = hashlib.sha256(json.dumps([pack, original if original is not None else answers, skill_id, top_rubric],
+        sort_keys=True, allow_nan=False, ensure_ascii=False).encode()).hexdigest()
+    journal = data.p("ledger", ".committed-session.json")
     with file_lock(lock_target):
+        _project_commit(data, journal)
+        writes = []
         sessions = read_jsonl(sessions_path)
         if key:
             for rec in sessions:
                 if rec.get("_idempotency_key") == key or rec.get("idempotency_key") == key:
+                    if rec.get("request_digest") != digest:
+                        raise LFError("提交编号已用于不同内容或历史记录，请先核对原回执")
                     result = dict(rec.get("result") or {})
                     result["idempotent"] = True
                     return {"text": f"会话 {result.get('session_id', '?')} 已存在（幂等返回，未重复落账）。",
@@ -584,6 +781,7 @@ def log_session(data: Data, answers: list, pack: str | None = None, skill_id: st
         counts: dict[str, int] = {}
         total_score = total_max = 0.0
         recorded = 0
+        pending_count = 0
         for i, a in enumerate(answers):
             if not isinstance(a, dict) or not a.get("q"):
                 raise LFError(f"第 {i} 个作答缺少题号 q")
@@ -596,6 +794,10 @@ def log_session(data: Data, answers: list, pack: str | None = None, skill_id: st
             cause = a.get("cause")
             if cause is not None and cause not in model.CAUSES:
                 raise LFError(f"错因只能用固定词表：{', '.join(model.CAUSES)}")
+            if _objective(q) and (a.get("score") is not None or a.get("correct") is not None):
+                raise LFError("客观题必须提交原始作答，由引擎判分")
+            is_pending = False
+            score_source = "external" if a.get("score") is not None or a.get("correct") is not None else "deterministic"
             if a.get("score") is not None:
                 score = a.get("score")
                 if not isinstance(score, (int, float)) or isinstance(score, bool) or not 0 <= score <= 1:
@@ -613,57 +815,101 @@ def log_session(data: Data, answers: list, pack: str | None = None, skill_id: st
                 if given in (None, "", {}, []):
                     score, correct, feedback = 0.0, False, "未作答"
                 else:
-                    r = grading.grade(data, q, given)
+                    r = grades[i] if grades is not None else grading.grade(data, q, given)
                     if not r.get("auto"):
-                        raise LFError(f"{qid} 是主观题：请提供 score（0~1）或 correct 布尔值")
-                    score, correct, feedback = float(r["score"]), bool(r["correct"]), r.get("feedback", "")
+                        is_pending = True
+                        score, correct, feedback = None, None, "已保存，等待有依据的评审"
+                        score_source = "pending"
+                    else:
+                        score, correct, feedback = float(r["score"]), bool(r["correct"]), r.get("feedback", "")
             rubric = {**top_rubric, **_norm_rubric(a.get("rubric_scores"))}
             sec = a.get("seconds")
             conf = a.get("confidence")
-            rec = {"t": ts, "q": qid, "mode": a.get("mode", "session"),
+            qversion = _question_version(q)
+            attempt_id = f"{session_id}:{i}"
+            if is_pending:
+                pending_count += 1
+                recorded += 1
+                pending_id = "pending:" + attempt_id
+                event = {"event": "pending", "pending_id": pending_id, "attempt_id": attempt_id,
+                         "t": ts, "q": qid, "question_version": qversion, "given": given,
+                         "hints_used": int(a.get("hints", 0) or 0), "session_id": session_id,
+                         "mode": a.get("mode", "session"), "rubric": q.get("rubric", []),
+                         "reference": q.get("answer"), "request_digest": digest}
+                writes.append(("review_queue", event))
+                results.append({"q": qid, "status": "pending", "score": None,
+                                "score_max": q.get("score", 0), "feedback": feedback,
+                                "pending_id": pending_id, "question_version": qversion,
+                                "given": given, "hints_used": event["hints_used"],
+                                "reference": q.get("answer"), "explain": q.get("explain"),
+                                "rubric": q.get("rubric", [])})
+                continue
+            rec = {"t": ts, "attempt_id": attempt_id, "q": qid, "mode": a.get("mode", "session"),
                    "correct": correct, "score": score, "given": given,
+                   "question_version": qversion, "score_source": score_source,
                    "hints_used": int(a.get("hints", 0) or 0),
                    "seconds": sec if isinstance(sec, (int, float)) and not isinstance(sec, bool) else None,
                    "confidence": conf if isinstance(conf, (int, float)) and not isinstance(conf, bool) else None,
                    "session_id": session_id}
+            if key:
+                # Keep the caller key visible on each fact. The projection uses
+                # this key as well, making duplicate notifications/order harmless.
+                rec["_idempotency_key"] = f"{key}:{session_id}:{i}"
+            link = (review_links or {}).get(qid) or {}
+            rec.update(link)
             if skill_id:
                 rec["skill_id"] = str(skill_id)
             if rubric:
                 rec["rubric_scores"] = rubric
-            if key:
-                append_jsonl(data.attempts_path, rec, idempotency_key=f"{key}:a{i}")
-            else:
-                append_jsonl(data.attempts_path, rec)
-            if cause:
-                einfo = {"t": ts, "q": qid, "concept": q.get("concept", []), "cause": cause,
-                         "detail": str(a.get("detail", "")), "event": "open", "session_id": session_id}
-                if key:
-                    append_jsonl(data.errors_path, einfo, idempotency_key=f"{key}:e{i}")
-                else:
-                    append_jsonl(data.errors_path, einfo)
-                counts[cause] = counts.get(cause, 0) + 1
-            elif correct and qid in open_err:
-                append_jsonl(data.errors_path, {"t": ts, "q": qid, "event": "fix",
-                                                "session_id": session_id})
+            if not _objective(q):
+                legacy_review = {"version": 1, "feedback": a.get("feedback", ""),
+                                 "breakdown": a.get("breakdown", []), "source": rec["mode"]}
+                legacy_review.update(rec.get("review") or {})
+                rec["review"] = legacy_review
+            writes.append(("attempts", rec))
+            if not correct:
+                einfo = {"t": ts, "q": qid, "concept": q.get("concept", []),
+                         "cause": cause or "pending", "detail": str(a.get("detail", "")),
+                         "event": "open", "session_id": session_id}
+                writes.append(("errors", einfo))
+                open_err[qid] = einfo
+                if cause:
+                    counts[cause] = counts.get(cause, 0) + 1
+            elif qid in open_err:
+                writes.append(("errors", {"t": ts, "q": qid, "event": "fix", "session_id": session_id}))
+                open_err.pop(qid)
             recorded += 1
             total_score += score * float(q.get("score", 0) or 0)
             total_max += float(q.get("score", 0) or 0)
             results.append({"q": qid, "status": "correct" if correct else "wrong",
                             "score": round(score, 3), "score_max": q.get("score", 0),
-                            "feedback": feedback, "cause": cause})
-        result = {"view": "session", "session_id": session_id, "t": ts, "pack": pack,
-                  "recorded": recorded, "results": results,
+                            "feedback": feedback, "cause": cause, "attempt_id": attempt_id,
+                            "question_version": qversion, "score_source": score_source,
+                            "answer": q.get("answer"), "explain": q.get("explain")})
+        receipt = {"receipt_id": session_id, "request_digest": digest, "committed": True,
+                   "query": "lf_submission_receipt", "graded": recorded - pending_count,
+                   "pending": pending_count}
+        result = {"view": "session", "session_id": session_id, "receipt": receipt, "t": ts, "pack": pack,
+                  "recorded": recorded, "graded": recorded - pending_count,
+                  "pending": pending_count, "results": results,
                   "total_score": round(total_score, 2), "total_max": round(total_max, 2),
                   "causes": counts, "skill_id": skill_id, "rubric_scores": top_rubric or None,
                   "idempotent": False}
         summary = {"t": ts, "session_id": session_id, "pack": pack, "answers": recorded,
                    "total_score": result["total_score"], "total_max": result["total_max"],
-                   "causes": counts, "skill_id": skill_id, "result": result}
+                   "causes": counts, "skill_id": skill_id, "result": result,
+                   "pending": pending_count}
         if key:
             summary["idempotency_key"] = key
-            append_jsonl(sessions_path, summary, idempotency_key=key)
-        else:
-            append_jsonl(sessions_path, summary)
+        summary["request_digest"] = digest
+        writes.extend(list(extra_writes or []))
+        writes.append(("sessions", summary))
+        _crash("before_journal")
+        atomic_write_text(journal, json.dumps({"id": uuid.uuid4().hex, "writes": writes},
+                                              ensure_ascii=False, allow_nan=False))
+        _crash("after_journal")
+        _project_commit(data, journal)
+        _crash("after_commit")
     cause_txt = "；错因 " + "、".join(f"{model.CAUSE_NAMES.get(k, k)}×{v}" for k, v in counts.items()) if counts else ""
     text = (f"会话 {session_id} 已记录 {recorded} 题：{result['total_score']:g}/"
             f"{result['total_max']:g} 分" + cause_txt + "。")
@@ -765,12 +1011,247 @@ def repair_jsonl_tool(data: Data, path: str, dry_run: bool = True) -> dict:
                      f"隔离 {r['invalid_lines']} 行。"), "data": r}
 
 
+# ---------------------------------------------------------------- v3 Round2 工具
+
+def curation_search_tool(data: Data, pack: str | None = None, concept: str | None = None,
+                         task_type: str = "final_exam", goal: str | None = None,
+                         level: str | None = None, limit: int = 10) -> dict:
+    r = curation.search_resources(data, pack=pack, concept=concept, task_type=task_type,
+                                  goal=goal, level=level, limit=limit)
+    return {"text": f"策展检索：{r['count']}/{r['total']} 条（{task_type}）；三级核查与来源优先级已生效。", "data": r}
+
+
+def curation_register_tool(data: Data, pack: str, resource: dict) -> dict:
+    r = curation.register_resource(data, pack, resource)
+    return {"text": f"资源已登记：{r['id']}（{r['verification']}）", "data": r}
+
+
+def curation_verify_tool(data: Data, resource: dict, pack: str | None = None) -> dict:
+    r = curation.verify_resource(data, resource, pack=pack)
+    return {"text": f"核查结果：{r['verification']}；{r.get('verification_reason', '')}", "data": r}
+
+
+def curation_recommend_tool(data: Data, pack: str | None = None, concept: str | None = None,
+                            task_type: str = "final_exam", limit: int = 5) -> dict:
+    r = curation.recommend_resources(data, pack=pack, concept=concept, task_type=task_type, limit=limit)
+    return {"text": f"推荐 {len(r['recommendation'])} 条原始资源；不使用播放量作为优先级。", "data": r}
+
+
+def media_capabilities_tool(data: Data) -> dict:
+    r = media_protocol.list_capabilities()
+    return {"text": f"教学媒介能力 {r['count']} 项；适配器均为可选/桩，不伪造产物。", "data": r}
+
+
+def media_invoke_tool(data: Data, capability: str, params: dict | None = None, approved: bool = False) -> dict:
+    r = media_protocol.invoke(data, capability, params or {}, approved=approved)
+    return {"text": f"媒介能力 {capability} 已执行；结果见 data。", "data": r}
+
+
+def render_interactive_tool(data: Data, session_id: str, pack: str | None = None,
+                            envelope: dict | None = None) -> dict:
+    if not isinstance(envelope, dict):
+        raise LFError("envelope 必须是对象")
+    r = ui_bridge.publish_component(data, session_id, envelope, pack=pack)
+    return {"text": f"声明式组件已下发到会话 {session_id}（{r['event_id']}）。", "data": r}
+
+
+def ui_action_tool(data: Data, session_id: str, action: dict, idempotency_key: str | None = None) -> dict:
+    r = ui_bridge.submit_action(data, session_id, action, idempotency_key=idempotency_key)
+    return {"text": f"用户动作已回传：{r['action']['type']}（{r['action']['id']}）。", "data": r}
+
+
+def ui_poll_tool(data: Data, session_id: str, after: int | None = None, limit: int = 50) -> dict:
+    r = ui_bridge.poll_actions(data, session_id, after=after, limit=limit)
+    return {"text": f"会话 {session_id} 有 {r['count']} 个待处理动作。", "data": r}
+
+
+def ui_state_tool(data: Data, session_id: str) -> dict:
+    r = ui_bridge.session_state(data, session_id)
+    return {"text": f"会话 {session_id}：组件 {len(r['components'])} 个、动作 {len(r['actions'])} 个。", "data": r}
+
+
+def human_skill_decision_tool(data: Data, pack: str, bottleneck: str | None = None,
+                              cause: str | None = None, task_type: str = "final_exam",
+                              preferences: dict | None = None) -> dict:
+    r = human_skill.runtime_decision(data, pack, bottleneck=bottleneck, cause=cause,
+                                     task_type=task_type, preferences=preferences)
+    return {"text": f"Human Skill 决策：{r['method']['name']}（{r['method']['skill_id']} v{r['method']['version']}）。", "data": r}
+
+
+def skill_proposal_tool(data: Data, pack: str, skill_id: str, proposal: dict) -> dict:
+    r = human_skill.propose_skill_improvement(data, pack, skill_id, proposal)
+    return {"text": f"改进提案 {r['id']} 已生成（待审阅，不自动应用）。", "data": r}
+
+
+def skill_proposals_tool(data: Data, pack: str) -> dict:
+    r = human_skill.list_skill_proposals(data, pack)
+    return {"text": f"{pack} 有 {r['count']} 个 Skill 改进提案。", "data": r}
+
+
+def skill_proposal_review_tool(data: Data, pack: str, proposal_id: str, accept: bool,
+                               reviewer_note: str = "") -> dict:
+    r = human_skill.review_skill_proposal(data, pack, proposal_id, accept=accept,
+                                          reviewer_note=reviewer_note)
+    return {"text": f"提案 {proposal_id} 已{('接受' if accept else '拒绝')}（历史保留，可回滚）。", "data": r}
+
+
+def script_tool(data: Data, pack: str, scenario: str | None = None,
+                task_type: str | None = None, preferences: dict | None = None) -> dict:
+    r = teaching_scripts.build_script(data, pack, scenario, task_type=task_type, preferences=preferences)
+    return {"text": f"{r['title']}：{r['turn_count']} 轮渐进剧本（含资源策展/交互/变式/迁移）。", "data": r}
+
+
+def external_grade_tool(data: Data, q: str, score: float, given: str = "",
+                        cause: str | None = None, feedback: str = "",
+                        breakdown: list | None = None, idempotency_key: str | None = None,
+                        pending_id: str = "") -> dict:
+    if not isinstance(score, (int, float)) or isinstance(score, bool) or not 0 <= score <= 1:
+        raise LFError("score 必须是 0~1 的得分率")
+    candidates = [row for row in review_queue(data) if row["q"] == q]
+    if pending_id:
+        pending = next((row for row in candidates if row["pending_id"] == pending_id), None)
+        if pending is None:
+            raise LFError("指定待评记录不存在、已处理或不属于当前题目")
+    else:
+        if len(candidates) > 1:
+            raise LFError("同一题目有多条待评记录，必须指定 pending_id，避免批错作答")
+        pending = candidates[-1] if candidates else None
+    if pending and not given:
+        given = pending.get("given") or ""
+    review_id = "review:" + uuid.uuid4().hex
+    review = {"event": "graded", "review_id": review_id, "q": q, "score": float(score),
+              "source": "external-ai", "feedback": feedback, "basis": {"breakdown": breakdown or []},
+              "pending_id": pending.get("pending_id") if pending else None, "status": "active",
+              "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    extra, links = [("reviews", review)], {q: {"review": review}}
+    if pending:
+        extra.insert(0, ("review_queue", {"event": "graded", "pending_id": pending["pending_id"],
+                                         "review_id": review_id, "q": q}))
+        links[q].update(pending_id=pending["pending_id"], question_version=pending["question_version"])
+    r = _log_session(data, [{"q": q, "score": float(score), "given": given, "mode": "external-ai",
+                             "cause": cause, "feedback": feedback, "breakdown": breakdown or []}],
+                     idempotency_key=idempotency_key, extra_writes=extra, review_links=links)
+    data_out = dict(r["data"])
+    data_out["breakdown"] = breakdown or []
+    actual_review_id = review_id
+    if data_out.get("idempotent"):
+        attempt_id = next((x.get("attempt_id") for x in data_out.get("results", []) if x.get("q") == q), None)
+        original = next((a for a in read_jsonl(data.p("ledger", "attempts.jsonl"))
+                         if a.get("attempt_id") == attempt_id), None)
+        actual_review_id = (original or {}).get("review", {}).get("review_id", review_id)
+    data_out["review_id"] = actual_review_id
+    actual_pending_id = pending.get("pending_id") if pending else None
+    if data_out.get("idempotent") and original:
+        actual_pending_id = original.get("pending_id", actual_pending_id)
+    data_out["pending_id"] = actual_pending_id
+    return {"text": f"外部 AI 批改已入账：{q} 得分率 {score:.0%}。" + r["text"], "data": data_out}
+
+
+def acp_status_tool(data: Data) -> dict:
+    from . import acp_bridge
+    return {"text": "ACP 本地桥可用（stdio / HTTP /acp）；MCP 配置可注入外部宿主。",
+            "data": {"protocolVersion": acp_bridge.PROTOCOL_VERSION,
+                     "mcpServers": {"learnforge": acp_bridge._mcp_config(data)}}}
+
 # ---------------------------------------------------------------- 工具清单
 
 S = lambda **p: {"type": "object", "properties": p}  # noqa: E731
 STR, INT, NUM, BOOL = {"type": "string"}, {"type": "integer"}, {"type": "number"}, {"type": "boolean"}
 
-TOOLS = [
+TOOLS = journeys.tools() + [
+    {"name": "lf_sync", "fn": sync_api31.sync,
+     "description": "离线草稿、发送待确认、保存、冲突差异、选择/另存、游标与存储恢复。",
+     "schema": {"type": "object", "required": ["client_id", "workspace_id", "learner_id", "goal_id", "action"],
+                "properties": {"client_id": STR, "workspace_id": STR, "learner_id": STR, "goal_id": STR,
+                               "action": STR, "value": {}}}},
+    {"name": "lf_sync_link", "fn": sync_api31.link,
+     "description": "创建、解析或续期绑定仓库/学习者/目标/任务版本的安全文本链接。",
+     "schema": {"type": "object", "required": ["client_id", "workspace_id", "learner_id", "goal_id", "action"],
+                "properties": {"client_id": STR, "workspace_id": STR, "learner_id": STR, "goal_id": STR,
+                               "action": STR, "value": {}}}},
+    {"name": "lf_model_context", "fn": stream_api31.context,
+     "description": "构建有界、脱敏、当前问题仅出现一次的模型上下文与发送清单。",
+     "schema": {"type": "object", "required": ["goal", "question"], "properties": {
+         "goal": {}, "question": {}, "history": {"type": "array", "items": {"type": "object"}},
+         "materials": {"type": "array", "items": {}}, "submitted": BOOL,
+         "grading_receipt": {"type": "object"}, "session_id": STR, "request_id": STR, "turn_id": STR}}},
+    {"name": "lf_model_validate", "fn": stream_api31.validate,
+     "description": "完整组件批次或用户动作白名单校验；半截组件不产生副作用。",
+     "schema": {"type": "object", "required": ["kind", "payload"], "properties": {
+         "kind": STR, "payload": {}, "submitted": BOOL}}},
+    {"name": "lf_artifact", "fn": evidence_api31.artifact,
+     "description": "拥有者隔离的作品版本、预览、替换、评审、引用、撤回、导出和再导入。",
+     "schema": {"type": "object", "required": ["owner", "action"], "properties": {
+         "owner": STR, "action": STR, "artifact_id": STR, "value": {}}}},
+    {"name": "lf_evidence", "fn": evidence_api31.evidence,
+     "description": "即时订正、延迟独立复测、陌生迁移、提交和撤回；提前/提示/逾期不伪造独立成功。",
+     "schema": {"type": "object", "required": ["owner", "action", "task_id"], "properties": {
+         "owner": STR, "action": STR, "task_id": STR, "value": {}}}},
+    {"name": "lf_photography", "fn": evidence_api31.photography,
+     "description": "摄影预测、对照、反光边界和下次条件；不声称读取未读取的图片。",
+     "schema": {"type": "object", "required": ["owner", "workflow_id", "action"], "properties": {
+         "owner": STR, "workflow_id": STR, "action": STR, "value": {}}}},
+    {"name": "lf_german_evidence", "fn": evidence_api31.german,
+     "description": "分别记录德语拼写、听辨、表达和发音证据；无声/仅合成不补造发音成绩。",
+     "schema": {"type": "object", "required": ["owner", "action"], "properties": {"owner": STR, "action": STR, "value": {}}}},
+    {"name": "lf_timing", "fn": evidence_api31.timing,
+     "description": "找资料、等待和实际练习分段计时；暂停/后台/离线/多端重叠可核对。",
+     "schema": {"type": "object", "required": ["owner", "action"], "properties": {"owner": STR, "action": STR, "value": {}}}},
+    {"name": "lf_evidence_timeline", "fn": evidence_api31.timeline,
+     "description": "作品、方法证据、复测、领域表现和计时的统一时间线与可比分母。",
+     "schema": S(owner=STR)},
+    {"name": "lf_sql_task", "fn": lambda data: {"text": "SQL 真实双数据集练习", "data": sql31.task(_cases())},
+     "description": "返回 SQL 练习与边界规则，不泄露参考查询。", "schema": S()},
+    {"name": "lf_sql_evaluate", "fn": lambda data, given, request_id, instruction_budget=200000: {"text": "SQL 已执行", "data": sql31.evaluate(data, _cases(), given, request_id, instruction_budget)},
+     "description": "真实 SQLite 双数据集评估只读 SQL，返回最小反例和超时恢复；不同等价写法可接受。",
+     "schema": {"type": "object", "required": ["given", "request_id"], "properties": {
+         "given": STR, "request_id": STR, "instruction_budget": INT}}},
+    {"name": "lf_experience_material", "fn": experience_api31.material,
+     "description": "从本地材料建立带来源哈希和段落/时间定位的资料图；资料指令只作文本。",
+     "schema": {"type": "object", "required": ["material"], "properties": {"material": {}, "root": STR}}},
+    {"name": "lf_experience_claim", "fn": experience_api31.claim,
+     "description": "登记/审阅主张、记录失败复盘、查询独立支持或来源报告。action=add/review/failure/support/report。",
+     "schema": {"type": "object", "required": ["action", "value"], "properties": {"action": STR, "value": {"type": "object"}}}},
+    {"name": "lf_experience_method", "fn": experience_api31.method,
+     "description": "Human Skill 草案、人工审阅、发布、撤回、回滚和列表。",
+     "schema": {"type": "object", "required": ["action"], "properties": {"action": STR, "method_id": STR, "value": {"type": "object"}}}},
+    {"name": "lf_experience_recommend", "fn": experience_api31.recommend,
+     "description": "按当前学习者、卡点、材料和预算推荐可执行方法，返回 impression_id；展示不算采用。",
+     "schema": {"type": "object", "required": ["learner", "task"], "properties": {
+         "learner": {"type": "object"}, "task": {}, "budget_minutes": NUM, "bottleneck": STR,
+         "method_id": STR, "record": BOOL}}},
+    {"name": "lf_experience_compare", "fn": experience_api31.compare,
+     "description": "同一学习者/题目/预算比较先自己试与示例渐隐的首步、提示顺序和后续动作，不做效果推断。",
+     "schema": {"type": "object", "required": ["learner", "task"], "properties": {
+         "learner": {"type": "object"}, "task": {}, "budget_minutes": NUM, "bottleneck": STR}}},
+    {"name": "lf_experience_override", "fn": experience_api31.override,
+     "description": "手动改选或撤销方法选择；被撤回方法不会继续生效。",
+     "schema": {"type": "object", "required": ["action", "value"], "properties": {"action": STR, "value": {"type": "object"}}}},
+    {"name": "lf_experience_step", "fn": experience_api31.step,
+     "description": "记录真实完成/失败/通过的步骤；独立检查需要新证据，重复 request_id 不重复采用。",
+     "schema": {"type": "object", "required": ["impression_id", "step_id", "outcome", "request_id"], "properties": {
+         "impression_id": STR, "step_id": STR, "outcome": STR, "request_id": STR, "learner_id": STR,
+         "hints_used": INT, "minutes": NUM, "evidence": {}, "note": STR}}},
+    {"name": "lf_experience_adoption", "fn": experience_api31.adoption,
+     "description": "区分推荐展示、实际采用和独立验证；单个学习者结果不推广为普遍结论。",
+     "schema": S(learner_id=STR)},
+    {"name": "lf_capability_start", "fn": learning31.start,
+     "description": "无学科包目标生成动态能力地图和立即可做任务；可给 known_parts/minutes/materials/success_criterion/capabilities/goal_id。",
+     "schema": {"type": "object", "required": ["goal"], "properties": {
+         "goal": STR, "known_parts": {"type": "array", "items": {}}, "minutes": INT,
+         "materials": {"type": "array", "items": {}}, "success_criterion": STR,
+         "capabilities": {"type": "array", "items": {}}, "goal_id": STR,
+         "preferences": {"type": "object"}}}},
+    {"name": "lf_capability_status", "fn": learning31.status,
+     "description": "读取能力地图、分支证据和下一步。", "schema": S(goal_id=STR)},
+    {"name": "lf_capability_edit", "fn": learning31.edit,
+     "description": "局部调整能力地图：revise_criterion/skip_known/split/merge/add_prerequisite/pause/resume/revise_budget/material_loss/record_result/failed_retest/counterexample。",
+     "schema": {"type": "object", "required": ["goal_id", "action"], "properties": {
+         "goal_id": STR, "action": STR, "capability_id": STR, "value": {}}}},
+    {"name": "lf_capability_pack", "fn": learning31.pack,
+     "description": "实际练习后提升临时目标为可复用包：preview/promote/import/rollback/export；公开导出排除个人作答与偏好。",
+     "schema": {"type": "object", "required": ["goal_id", "action", "pack_id"], "properties": {
+         "goal_id": STR, "action": STR, "pack_id": STR, "value": {}}}},
     {"name": "lf_quiz", "fn": quiz, "ui": True,
      "description": "出一组题（默认是诊断卷里还没做的前 10 题），在界面里显示为可作答的题卡。答案不会下发，提交后由引擎判分。"
                     "pack：os / db / cn / co / compiler / ds 或任意自定义学科包；paper：试卷名，默认 diag。",
@@ -786,7 +1267,7 @@ TOOLS = [
     {"name": "lf_submit", "fn": submit, "visibility": ["model", "app"],
      "description": "提交作答并判分、记账。answers：[{q: 题号, given: 作答, hints: 用了几级提示, seconds, confidence}]。"
                     "计算题的 given 用对象，键名照题目的 answer_keys；多空填空用 | 分隔。主观题会返回 rubric 待你批改。",
-     "schema": {"type": "object", "required": ["answers"], "properties": {"answers": {"type": "array", "items": {
+     "schema": {"type": "object", "required": ["answers"], "properties": {"idempotency_key": STR, "answers": {"type": "array", "items": {
          "type": "object", "required": ["q"], "properties": {"q": STR, "given": {}, "hints": INT,
                                                               "seconds": INT, "confidence": NUM}}}}}},
     {"name": "lf_hint", "fn": hint, "visibility": ["model", "app"],
@@ -799,7 +1280,23 @@ TOOLS = [
     {"name": "lf_grade_subjective", "fn": grade_subjective,
      "description": "记录你按 rubric 批改主观题的结果。score 是 0~1 的得分率；满分自动关闭未订正错题，没满分时给 cause 和 detail。",
      "schema": {"type": "object", "required": ["q", "score"],
-                "properties": {"q": STR, "score": NUM, "given": STR, "cause": STR, "detail": STR, "feedback": STR}}},
+                "properties": {"q": STR, "score": NUM, "given": STR, "cause": STR, "detail": STR, "feedback": STR,
+                               "pending_id": STR, "idempotency_key": STR}}},
+    {"name": "lf_submission_snapshot", "fn": submission_snapshot_tool,
+     "description": "在同一提交锁内恢复并查询回执、有效成绩、待评、错题与进度；可按 session_id 或幂等键核账。",
+     "schema": S(session_id=STR, idempotency_key=STR)},
+    {"name": "lf_recover_submissions", "fn": recover_submissions_tool,
+     "description": "重放未完成的提交日志；重复恢复和乱序通知不会二次计分。", "schema": S()},
+    {"name": "lf_review_update", "fn": review_revision,
+     "description": "追加评审改判、撤销或争议事件，不重写原始作答。action=revise/revoke/dispute。",
+     "schema": {"type": "object", "required": ["review_id", "action"],
+                "properties": {"review_id": STR, "action": STR, "score": NUM, "feedback": STR,
+                               "basis": {"type": "object"}, "reason": STR, "idempotency_key": STR}}},
+    {"name": "lf_review_history", "fn": review_history_tool,
+     "description": "查询初次评审、改判、撤销和争议的完整历史。", "schema": S(review_id=STR)},
+    {"name": "lf_rebuild_derived", "fn": rebuild_derived_tool,
+     "description": "从 JSONL 持久事实重建派生索引，并核对有效成绩、错题、进度及每文件逐值等价。",
+     "schema": S()},
     {"name": "lf_explain_context", "fn": explain_context,
      "description": "讲题前调用：返回题目、参考答案、解析、用户的作答和验算器的逐步过程。讲解以它为准，不要心算。",
      "schema": {"type": "object", "required": ["q"], "properties": {"q": STR}}},
@@ -935,9 +1432,82 @@ TOOLS = [
                 "properties": {"path": STR, "dry_run": BOOL}}},
 ]
 
+V3_TOOLS = [
+    # ---- v3 Round2：策展 / 媒介 / 会话 / ACP / Human Skill ----
+    {"name": "lf_curation_search", "fn": curation_search_tool, "visibility": ["model", "app"],
+     "description": "按学科/知识点/任务类型检索优质外部与本地资源；三级核查状态不可伪造，播放量不参与优先级。",
+     "schema": S(pack=STR, concept=STR, task_type=STR, goal=STR, level=STR, limit=INT)},
+    {"name": "lf_curation_register", "fn": curation_register_tool, "visibility": ["model", "app"],
+     "description": "登记一条资源；verified_original 必须有原文摘录/时间戳或本地原文，网络资源离线不可伪造原件。",
+     "schema": {"type": "object", "required": ["pack", "resource"],
+                "properties": {"pack": STR, "resource": {"type": "object"}}}},
+    {"name": "lf_curation_verify", "fn": curation_verify_tool, "visibility": ["model", "app"],
+     "description": "核查资源证据并返回三级状态、拒绝/降级原因；不信任调用方自报布尔。",
+     "schema": {"type": "object", "required": ["resource"],
+                "properties": {"resource": {"type": "object"}, "pack": STR}}},
+    {"name": "lf_curation_recommend", "fn": curation_recommend_tool, "visibility": ["model", "app"],
+     "description": "按任务来源优先级推荐原始资源，优先官方/论文/真题，商业软文降权。",
+     "schema": S(pack=STR, concept=STR, task_type=STR, limit=INT)},
+    {"name": "lf_media_capabilities", "fn": media_capabilities_tool, "visibility": ["model", "app"],
+     "description": "发现 8 项教学媒介能力及可选适配器状态（stub/optional，不伪造产物）。",
+     "schema": S()},
+    {"name": "lf_media_invoke", "fn": media_invoke_tool, "visibility": ["model", "app"],
+     "description": "调用教学媒介能力（find/verify/recommend/render/generate/register），含参数 Schema 与权限声明。",
+     "schema": {"type": "object", "required": ["capability"],
+                "properties": {"capability": STR, "params": {"type": "object"}, "approved": BOOL}}},
+    {"name": "lf_render_interactive", "fn": render_interactive_tool, "visibility": ["model", "app"],
+     "description": "向本地会话/独立工作台下发声明式 GenUI 组件；外部宿主可用 SSE ui_component 事件同步展示。",
+     "schema": {"type": "object", "required": ["session_id", "envelope"],
+                "properties": {"session_id": STR, "pack": STR, "envelope": {"type": "object"}}}},
+    {"name": "lf_ui_action", "fn": ui_action_tool, "visibility": ["model", "app"],
+     "description": "外部宿主把用户真实操作回传本地 UI 会话（幂等键防重放）。",
+     "schema": {"type": "object", "required": ["session_id", "action"],
+                "properties": {"session_id": STR, "action": {"type": "object"}, "idempotency_key": STR}}},
+    {"name": "lf_ui_poll", "fn": ui_poll_tool, "visibility": ["model", "app"],
+     "description": "读取本地 UI 会话待处理动作队列。",
+     "schema": {"type": "object", "required": ["session_id"],
+                "properties": {"session_id": STR, "after": INT, "limit": INT}}},
+    {"name": "lf_ui_state", "fn": ui_state_tool, "visibility": ["model", "app"],
+     "description": "读取本地 UI 会话的组件与动作状态（跨宿主共享）。",
+     "schema": {"type": "object", "required": ["session_id"], "properties": {"session_id": STR}}},
+    {"name": "lf_human_skill_decision", "fn": human_skill_decision_tool, "visibility": ["model", "app"],
+     "description": "三层约束运行时决策：硬约束不可覆盖，方法建议按瓶颈选择，用户偏好可配置；返回 Skill ID/版本/理由。",
+     "schema": {"type": "object", "required": ["pack"],
+                "properties": {"pack": STR, "bottleneck": STR, "cause": STR,
+                               "task_type": STR, "preferences": {"type": "object"}}}},
+    {"name": "lf_skill_proposal", "fn": skill_proposal_tool, "visibility": ["model", "app"],
+     "description": "基于真实账本生成待审阅、可回滚的 Skill 改进提案；不自动应用、不做单次涨分因果断言。",
+     "schema": {"type": "object", "required": ["pack", "skill_id", "proposal"],
+                "properties": {"pack": STR, "skill_id": STR, "proposal": {"type": "object"}}}},
+    {"name": "lf_skill_proposals", "fn": skill_proposals_tool, "visibility": ["model", "app"],
+     "description": "列出 Skill 改进提案。",
+     "schema": {"type": "object", "required": ["pack"], "properties": {"pack": STR}}},
+    {"name": "lf_skill_proposal_review", "fn": skill_proposal_review_tool, "visibility": ["model", "app"],
+     "description": "人工审阅接受/拒绝 Skill 提案；历史保留，可用 lf_skill_rollback 回滚。",
+     "schema": {"type": "object", "required": ["pack", "proposal_id", "accept"],
+                "properties": {"pack": STR, "proposal_id": STR, "accept": BOOL, "reviewer_note": STR}}},
+    {"name": "lf_script", "fn": script_tool, "visibility": ["model", "app"],
+     "description": "获取 5 类跨学科至少 3 轮渐进教学剧本（资源 -> 交互 -> 变式 -> 迁移）。",
+     "schema": {"type": "object", "required": ["pack"],
+                "properties": {"pack": STR, "scenario": STR, "task_type": STR, "preferences": {"type": "object"}}}},
+    {"name": "lf_external_grade", "fn": external_grade_tool, "visibility": ["model", "app"],
+     "description": "把外部免费 AI 的主观题批改结果写入真实账本（score 0~1、逐条 breakdown），不要求用户手填分数。",
+     "schema": {"type": "object", "required": ["q", "score"],
+                "properties": {"q": STR, "score": NUM, "given": STR, "cause": STR,
+                               "feedback": STR, "breakdown": {"type": "array", "items": {"type": "object"}},
+                               "pending_id": STR, "idempotency_key": STR}}},
+    {"name": "lf_acp_status", "fn": acp_status_tool, "visibility": ["model", "app"],
+     "description": "返回 ACP 本地桥状态与可注入外部 Harness 的 LearnForge MCP Server 配置。",
+     "schema": S()},
+]
+
+
+def all_tools() -> list:
+    return TOOLS + V3_TOOLS
+
 
 def call(name: str, args: dict, data: Data | None = None) -> dict:
-    tool = next((t for t in TOOLS if t["name"] == name), None)
+    tool = next((t for t in all_tools() if t["name"] == name), None)
     if not tool:
         raise LFError(f"没有工具 {name}")
     return tool["fn"](data or Data(), **(args or {}))

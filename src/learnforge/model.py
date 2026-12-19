@@ -12,7 +12,7 @@ CAUSES = {  # 错因词表（固定，进化模块无权修改）→ 严重度
     "concept": 1.0, "confusion": 0.9, "procedure": 0.7, "reading": 0.5,
     "calc": 0.5, "time": 0.3, "format": 0.3,
 }
-CAUSE_NAMES = {"concept": "概念不懂", "confusion": "概念记混", "reading": "审题错", "calc": "计算错",
+CAUSE_NAMES = {"pending": "原因待确认", "concept": "概念不懂", "confusion": "概念记混", "reading": "审题错", "calc": "计算错",
                "procedure": "步骤遗漏/顺序错", "time": "超时", "format": "格式不规范"}
 HINT_PENALTY = 0.25   # 每用一级提示，这次作答的得分打 75 折
 STATUS_NAMES = {"unseen": "未学", "weak": "薄弱", "shaky": "不稳", "ok": "还行", "solid": "牢固"}
@@ -31,7 +31,7 @@ def mastery(data: Data) -> dict:
     bank = data.bank()
     concepts = {c["id"]: c for p in data.packs() for c in data.concept_map(p)}
     by_concept: dict = defaultdict(list)
-    for a in data.attempts():
+    for a in data.current_attempts():
         cs = a.get("concept") or bank.get(a["q"], {}).get("concept", [])
         for c in ([cs] if isinstance(cs, str) else cs):
             by_concept[c].append(a)
@@ -100,8 +100,8 @@ def today(data: Data, minutes: int | None = None, pack: str | None = None) -> di
     packs = [pack] if pack else data.packs()
     m = mastery(data)
     bank = data.bank()
-    attempted = {a["q"] for a in data.attempts()}
-    open_err = data.open_errors()
+    attempted = {a["q"] for a in data.current_attempts()}
+    open_err = data.current_errors()
 
     items = []
     lookup_cards = []

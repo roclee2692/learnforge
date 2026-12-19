@@ -1,0 +1,125 @@
+{
+  "as_of": "2030-01-01T00:00:00Z",
+  "sources": [
+    {
+      "id": "P",
+      "kind": "original",
+      "author": "Studio A",
+      "date": "2029-01-01",
+      "section": "2",
+      "text": "保持曝光和机位不变，比较正面光与侧光。目标为显示粗糙表面的纹理。"
+    },
+    {
+      "id": "T",
+      "kind": "translation",
+      "parent": "P",
+      "text": "Compare front and side lighting with exposure and position fixed."
+    },
+    {
+      "id": "R",
+      "kind": "repost",
+      "parent": "T",
+      "text": "侧光比较实验，转引译本。"
+    },
+    {
+      "id": "C",
+      "kind": "field_note",
+      "author": "Studio B",
+      "section": "3",
+      "date": "2029-03-01",
+      "text": "反光材质的亮斑可能影响比较。先换哑光样品，换回金属后单独验证。"
+    },
+    {
+      "id": "A",
+      "kind": "ai_generated",
+      "claims": [
+        "official",
+        "exam"
+      ],
+      "text": "所有材质都必须用侧光。",
+      "excerpt": "侧光"
+    },
+    {
+      "id": "U",
+      "kind": "unknown",
+      "url": "https://missing.invalid/guide",
+      "claims": [
+        "official"
+      ]
+    }
+  ],
+  "learners": [
+    {
+      "id": "L1",
+      "minutes": 12,
+      "goal": "窗边静物纹理",
+      "available": [
+        "phone",
+        "paper"
+      ],
+      "preference": "try"
+    },
+    {
+      "id": "L2",
+      "minutes": 12,
+      "goal": "窗边静物纹理",
+      "available": [
+        "phone",
+        "paper"
+      ],
+      "preference": "example"
+    }
+  ],
+  "sql": {
+    "learners": [
+      "a",
+      "b",
+      "c"
+    ],
+    "orders": [
+      [
+        "a",
+        10,
+        "paid"
+      ],
+      [
+        "a",
+        10,
+        "paid"
+      ],
+      [
+        "b",
+        null,
+        "paid"
+      ],
+      [
+        "b",
+        30,
+        "void"
+      ]
+    ],
+    "columns": [
+      "learner",
+      "amount",
+      "state"
+    ],
+    "task": "每位学习者的已付金额，保留没有有效订单的人，空金额按零计。"
+  },
+  "language": {
+    "prompt": "Ich hätte gern ein Glas Wasser.",
+    "media": null,
+    "attempt": "ich hatte gern ein Glas Wasser"
+  },
+  "artifacts": [
+    {
+      "id": "a1",
+      "kind": "note",
+      "body": "固定机位，侧光使纸面阴影拉长。"
+    },
+    {
+      "id": "a2",
+      "kind": "note",
+      "body": "换成金属后，最亮处反光遮住了纹理。"
+    }
+  ]
+}

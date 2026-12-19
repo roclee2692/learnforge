@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 
-from . import model, provenance
+from . import events, model, provenance
 from .store import Data, LFError, append_jsonl, read_jsonl, stamp
 
 KINDS = {"resource", "method", "tip", "pitfall", "insight"}
@@ -386,3 +386,192 @@ def build_study_plan(data: Data, pack: str, *, minutes: int = 60) -> dict:
             "prior_experiences": prior, "bottlenecks": bottlenecks,
             "recommended_skills": recommended, "review_tasks": effective_review,
             "next_actions": plan_actions, "lookup_cards": lookup_cards}
+
+# ---------------------------------------------------------------- v3 运行时决策（三层约束）
+
+HARD_CONSTRAINTS = [
+    {"id": "truthfulness", "layer": "hard", "enforced_by": "tools",
+     "rule": "事实与来源必须可审计；不得把 AI 生成内容伪标为官方文档或真题。"},
+    {"id": "data_integrity", "layer": "hard", "enforced_by": "tools",
+     "rule": "判分、验算与账本写入只能走确定性引擎；不得篡改既有判分口径。"},
+    {"id": "holdout_isolation", "layer": "hard", "enforced_by": "tools",
+     "rule": "除 lf holdout 外零读取 holdout/；任何提示词/组件/导出不得含盲测内容。"},
+    {"id": "no_fake_exam", "layer": "hard", "enforced_by": "tools",
+     "rule": "is_real_exam/official 必须由来源类型与证据支撑；伪造即降级。"},
+]
+PREFERENCE_KEYS = {"first_try": bool, "prefer_resource": bool, "no_reminders": bool,
+                   "max_minutes": int, "language": str}
+METHOD_LIBRARY = {
+    "retrieval_first": {"name": "先检索/先自测", "why": "先暴露真实卡点，避免把熟悉感当掌握。",
+                        "best_for": ["concept", "confusion", "default"]},
+    "contrastive_pairs": {"name": "最小对立/对比例子", "why": "用只差一个特征的成对例子消除混淆。",
+                          "best_for": ["confusion", "reading"]},
+    "worked_example": {"name": "样例—渐隐—独立练习", "why": "先看完整步骤，再逐步撤掉支架。",
+                       "best_for": ["procedure", "calc", "concept"]},
+    "spaced_retrieval": {"name": "间隔检索", "why": "用到期复习把记忆从短期推到长期。",
+                         "best_for": ["time", "default"]},
+    "self_explanation": {"name": "自我解释", "why": "让用户用自己的话解释为什么，暴露因果缺口。",
+                         "best_for": ["concept", "reading"]},
+    "interleaving": {"name": "交错练习", "why": "混合相近题型，训练选择和迁移而非机械重复。",
+                     "best_for": ["procedure", "confusion"]},
+}
+
+
+def _decision_path(data: Data, pack: str):
+    return data.p("learner", "decisions.jsonl")
+
+
+def _validate_preferences(preferences: dict | None) -> tuple[dict, list]:
+    if preferences is None:
+        return {}, []
+    if not isinstance(preferences, dict):
+        raise LFError("preferences 必须是对象")
+    out, applied = {}, []
+    for k, v in preferences.items():
+        if k not in PREFERENCE_KEYS:
+            raise LFError(f"未知用户偏好 {k}")
+        if not isinstance(v, PREFERENCE_KEYS[k]) or isinstance(v, bool) and PREFERENCE_KEYS[k] is not bool:
+            raise LFError(f"用户偏好 {k} 类型不合法")
+        if k == "max_minutes" and not 1 <= int(v) <= 240:
+            raise LFError("max_minutes 必须在 1..240")
+        if k == "language" and len(str(v)) > 20:
+            raise LFError("language 过长")
+        out[k] = v
+        applied.append(k)
+    return out, applied
+
+
+def runtime_decision(data: Data, pack: str, *, bottleneck: str | None = None,
+                     cause: str | None = None, task_type: str = "final_exam",
+                     preferences: dict | None = None, record: bool = True) -> dict:
+    """三层约束的运行时决策：硬约束不可覆盖；方法建议按瓶颈选；用户偏好可覆盖呈现顺序。"""
+    _pack_dir(data, pack)
+    prefs, applied = _validate_preferences(preferences)
+    if cause is not None and cause not in model.CAUSES:
+        raise LFError(f"cause 只能是 {sorted(model.CAUSES)}")
+    if task_type not in ("final_exam", "coding", "language_exam", "study_method"):
+        raise LFError("task_type 不合法")
+    candidates = []
+    for card in skills(data, pack):
+        if card.get("status") != "active":
+            continue
+        version = next((v for v in card.get("versions", []) if v["version"] == card.get("current_version")), {})
+        concepts = version.get("concepts", [])
+        match = bool(bottleneck and (bottleneck in concepts or any(str(c).startswith(bottleneck + ".") for c in concepts)))
+        if concepts and not match:
+            continue
+        candidates.append({"steps": version.get("steps", []), "limits": version.get("limits", ""),
+                           "evidence_refs": version.get("experience_ids", []), "skill_id": card["id"], "version": card.get("current_version"),
+                           "title": card.get("title", card["id"]), "utility": card.get("utility_score"),
+                           "match": match, "concepts": concepts})
+    candidates.sort(key=lambda c: (0 if c["match"] else 1, -(c["utility"] or 0), c["skill_id"]))
+    cause_key = cause or "default"
+    method_id = next((k for k, v in METHOD_LIBRARY.items() if cause_key in v["best_for"]), "retrieval_first")
+    if prefs.get("first_try") is True:
+        method_id = "retrieval_first"
+    if prefs.get("prefer_resource") is True and method_id == "worked_example":
+        method_id = "contrastive_pairs"
+    chosen = candidates[0] if candidates and not prefs.get("first_try") else None
+    if chosen:
+        method = {"source": "skill", "skill_id": chosen["skill_id"], "version": chosen["version"],
+                  "name": chosen["title"], "steps": chosen["steps"], "limits": chosen["limits"],
+                  "evidence_refs": chosen["evidence_refs"], "reason": "按瓶颈/知识点匹配与真实效用排序；可回滚"}
+    else:
+        m = METHOD_LIBRARY[method_id]
+        method = {"source": "library", "skill_id": f"method:{method_id}", "version": 1,
+                  "name": m["name"], "reason": f"{m['why']}（当前无匹配的 active Skill，使用方法库）"}
+    decision = {
+        "pack": pack, "task_type": task_type, "bottleneck": bottleneck, "cause": cause,
+        "hard_constraints": HARD_CONSTRAINTS,
+        "method": method,
+        "preferences": {"values": prefs, "applied_keys": applied,
+                         "note": "用户偏好只影响呈现顺序与先试/先讲，不覆盖硬约束"},
+        "script": {
+            "turn_1": "资源策展或现象反例：先看真实材料/反例，不先灌长教材。",
+            "turn_2": "动态组件交互：观察/作答/拖参数，动作回传确定性引擎。",
+            "turn_3": "针对性拆解 + 变式复测；答错只拆具体一步。",
+            "turn_4": "迁移小结：用一句话总结适用边界，并记录一个仍不确定的问题。",
+        },
+        "trace_id": f"dec-{stamp()}-{abs(hash((pack, bottleneck, task_type, method_id))) % 100000:05d}",
+        "created": stamp(),
+    }
+    if record:
+        append_jsonl(_decision_path(data, pack), {
+            "t": decision["created"], "trace_id": decision["trace_id"], "pack": pack,
+            "task_type": task_type, "bottleneck": bottleneck, "cause": cause,
+            "method": method, "preferences": prefs,
+        })
+        events.publish(data.root, "human_skill_decision", {"pack": pack, "trace_id": decision["trace_id"]})
+    return decision
+
+
+def _proposal_dir(data: Data, pack: str):
+    return data.p("packs", pack, "skill_proposals")
+
+
+def propose_skill_improvement(data: Data, pack: str, skill_id: str, proposal: dict) -> dict:
+    """只生成待审阅提案；不自动改技能，不做单次涨分因果断言。"""
+    _pack_dir(data, pack)
+    card = _load_skill(data, pack, skill_id)
+    if not isinstance(proposal, dict):
+        raise LFError("proposal 必须是对象")
+    changes = proposal.get("changes")
+    if not isinstance(changes, dict) or not changes:
+        raise LFError("proposal 需要 changes 对象")
+    evidence = proposal.get("evidence", [])
+    if not isinstance(evidence, list):
+        raise LFError("evidence 必须是列表")
+    d = _proposal_dir(data, pack)
+    d.mkdir(parents=True, exist_ok=True)
+    nums = []
+    for f in d.glob("prop-*.json"):
+        try:
+            nums.append(int(f.stem.split("-")[1]))
+        except (IndexError, ValueError):
+            pass
+    pid = f"prop-{max(nums, default=0) + 1:04d}"
+    rec = {
+        "id": pid, "pack": pack, "skill_id": skill_id,
+        "base_version": card.get("current_version"),
+        "changes": changes, "evidence": evidence,
+        "status": "pending_review", "requires_review": True,
+        "causal_claim": False,
+        "note": "基于真实账本的改进提案；单次涨分不构成因果，需人工审阅并可用 rollback 回滚。",
+        "created": stamp(),
+    }
+    path = d / f"{pid}.json"
+    path.write_text(json.dumps(rec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    events.publish(data.root, "skill_proposal", {"pack": pack, "proposal_id": pid, "skill_id": skill_id})
+    return rec
+
+
+def list_skill_proposals(data: Data, pack: str) -> dict:
+    d = _proposal_dir(data, pack)
+    out = []
+    if d.exists():
+        for f in sorted(d.glob("prop-*.json")):
+            try:
+                out.append(json.loads(f.read_text(encoding="utf-8")))
+            except (OSError, json.JSONDecodeError):
+                continue
+    return {"pack": pack, "count": len(out), "proposals": out}
+
+
+def review_skill_proposal(data: Data, pack: str, proposal_id: str, *, accept: bool,
+                          reviewer_note: str = "") -> dict:
+    if not re.fullmatch(r"prop-\d{4,}", proposal_id or ""):
+        raise LFError("proposal_id 非法")
+    d = _proposal_dir(data, pack)
+    path = d / f"{proposal_id}.json"
+    if not path.exists():
+        raise LFError(f"没有提案 {proposal_id}")
+    rec = json.loads(path.read_text(encoding="utf-8"))
+    if rec.get("status") != "pending_review":
+        raise LFError("提案已审阅，不能重复处理")
+    rec["status"] = "accepted" if accept else "rejected"
+    rec["reviewer_note"] = str(reviewer_note)[:1000]
+    rec["reviewed_at"] = stamp()
+    path.write_text(json.dumps(rec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    events.publish(data.root, "skill_proposal_review", {"pack": pack, "proposal_id": proposal_id,
+                                                        "status": rec["status"]})
+    return rec

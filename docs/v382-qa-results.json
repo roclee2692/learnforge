@@ -1,0 +1,233 @@
+{
+  "sections": {
+    "german_phonetics": {
+      "groups": 5,
+      "cards": 37,
+      "glide_svg_updated": true,
+      "mp3_played": "http://127.0.0.1:59490/studio/assets/de-0.mp3",
+      "tts_calls_after_kase": 1,
+      "print_btn_visible": true,
+      "overflow": {
+        "room": {
+          "docOverflow": 0,
+          "innerWidth": 1280,
+          "docScrollWidth": 1280,
+          ".de": 0
+        },
+        "sheet_desktop": {
+          "docOverflow": 0,
+          "innerWidth": 1280,
+          "docScrollWidth": 1280,
+          ".de": 0,
+          ".de-sheet": 0
+        },
+        "sheet_mobile": {
+          "docOverflow": 0,
+          "innerWidth": 390,
+          "docScrollWidth": 390,
+          ".de": 0,
+          ".de-sheet": 0
+        }
+      }
+    },
+    "german_dictation": {
+      "first_card_id": "de-chunk-0001",
+      "second_card_id": "de-chunk-0002",
+      "err_verdict_article": "冠词错误：你填了 die，应为 der",
+      "err_verdict_word": "德语名词首字母必须大写（应为 einen Kaffee）",
+      "capitalization_regression_checks": {
+        "de-chunk-0001": "德语名词首字母必须大写（应为 einen Kaffee）",
+        "de-chunk-0007": "德语名词首字母必须大写（应为 dem Nachbarn）",
+        "de-chunk-0009": "德语名词首字母必须大写（应为 Tier）"
+      },
+      "ok_score": 1.0,
+      "fallback_on_ok": true,
+      "fallback_off_ok": false,
+      "umlaut_focus_retained": true,
+      "due_count_before": 24,
+      "due_count_after_reload": 22,
+      "persisted_ledger_ratings": {
+        "de-chunk-0001": 1,
+        "de-chunk-0002": 3
+      },
+      "overflow": {
+        "desktop": {
+          "docOverflow": 0,
+          "innerWidth": 1280,
+          "docScrollWidth": 1280,
+          ".de": 0,
+          ".de-dict": 0
+        },
+        "dark": {
+          "docOverflow": 0,
+          "innerWidth": 1280,
+          "docScrollWidth": 1280,
+          ".de": 0,
+          ".de-dict": 0
+        },
+        "mobile": {
+          "docOverflow": 0,
+          "innerWidth": 390,
+          "docScrollWidth": 390,
+          ".de": 0,
+          ".de-dict": 0
+        }
+      }
+    },
+    "lesson_and_focus": {
+      "normal_widths": {
+        "chatMain": 740,
+        "msgList": 677,
+        "msgMain": 637,
+        "lesson": 605,
+        "sidebar": 248
+      },
+      "focus_widths": {
+        "chatMain": 1280,
+        "msgList": 960,
+        "msgMain": 920,
+        "lesson": 888,
+        "sidebar": 0
+      },
+      "expansion_ratio": {
+        "chatMain": 1.73,
+        "msgList": 1.418,
+        "lesson": 1.468
+      },
+      "toast_checks": {
+        "after_copy_desktop": {
+          "toast": {
+            "x": 515.40625,
+            "y": 16,
+            "width": 249.1875,
+            "height": 37.1875
+          },
+          "composers": {
+            ".composer-wrap": {
+              "x": 248,
+              "y": 567.4375,
+              "width": 740,
+              "height": 332.5625
+            },
+            ".composer": {
+              "x": 272,
+              "y": 714.8125,
+              "width": 692,
+              "height": 149.1875
+            },
+            ".composer-foot": {
+              "x": 285,
+              "y": 814,
+              "width": 666,
+              "height": 41
+            }
+          }
+        },
+        "before_lesson_shot": {
+          "toast": {
+            "x": 515.40625,
+            "y": 16,
+            "width": 249.1875,
+            "height": 37.1875
+          },
+          "composers": {
+            ".composer-wrap": {
+              "x": 248,
+              "y": 474.4375,
+              "width": 740,
+              "height": 425.5625
+            },
+            ".composer": {
+              "x": 272,
+              "y": 621.8125,
+              "width": 692,
+              "height": 242.1875
+            },
+            ".composer-foot": {
+              "x": 285,
+              "y": 814,
+              "width": 666,
+              "height": 41
+            }
+          }
+        },
+        "after_copy_mobile": {
+          "toast": {
+            "x": 97.5,
+            "y": 56,
+            "width": 195,
+            "height": 56.375
+          },
+          "composers": {
+            ".composer-wrap": {
+              "x": 0,
+              "y": 387.03125,
+              "width": 390,
+              "height": 390.96875
+            },
+            ".composer": {
+              "x": 10,
+              "y": 527.8125,
+              "width": 370,
+              "height": 240.1875
+            },
+            ".composer-foot": {
+              "x": 23,
+              "y": 720,
+              "width": 344,
+              "height": 39
+            }
+          }
+        }
+      },
+      "aps_preset_len": 294,
+      "aps_not_auto_sent": true,
+      "tts_enabled": true,
+      "speech_calls": [
+        {
+          "text": "Tier / Tür  · 离线精排示例\ndas Tier [tiːɐ̯] · 动物，展唇发 iː；die Tür [tyːɐ̯] · 门，保持舌位、双唇收圆发 yː。\n把 Tür 读成 [tiːɐ̯] → [tyːɐ̯]  只改唇形，别换舌位。\n词尾 r 这里示范常见的元音化读法 [ɐ̯]；实际发音存在地域差异。\n先发 iː，再收圆双唇。\n这是排版示例，不调用模型，也不计学习成绩。",
+          "lang": "zh-CN",
+          "rate": 1
+        },
+        {
+          "text": "Tier / Tür  · 离线精排示例\ndas Tier [tiːɐ̯] · 动物，展唇发 iː；die Tür [tyːɐ̯] · 门，保持舌位、双唇收圆发 yː。\n把 Tür 读成 [tiːɐ̯] → [tyːɐ̯]  只改唇形，别换舌位。\n词尾 r 这里示范常见的元音化读法 [ɐ̯]；实际发音存在地域差异。\n先发 iː，再收圆双唇。\n这是排版示例，不调用模型，也不计学习成绩。",
+          "lang": "zh-CN",
+          "rate": 0.800000011920929
+        }
+      ],
+      "overflow": {
+        "focus": {
+          "docOverflow": 0,
+          "innerWidth": 1280,
+          "docScrollWidth": 1280,
+          ".app-root": 0,
+          ".chat-main": 0,
+          ".lf-lesson": 0
+        },
+        "light": {
+          "docOverflow": 0,
+          "innerWidth": 1280,
+          "docScrollWidth": 1280,
+          ".app-root": 0,
+          ".lf-lesson": 0
+        },
+        "dark": {
+          "docOverflow": 0,
+          "innerWidth": 1280,
+          "docScrollWidth": 1280,
+          ".app-root": 0,
+          ".lf-lesson": 0
+        },
+        "mobile": {
+          "docOverflow": 0,
+          "innerWidth": 390,
+          "docScrollWidth": 390,
+          ".app-root": 0,
+          ".lf-lesson": 0
+        }
+      }
+    }
+  },
+  "console_errors": [],
+  "page_errors": []
+}

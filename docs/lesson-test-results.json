@@ -1,0 +1,91 @@
+[
+  "PASS real mentor.handle prompt: normal only; world/life/socratic/debate/lab excluded",
+  "PASS parser fences, malformed, unknown fields, prototype field, enums and bounds",
+  "PASS every stream prefix in both key orders, final/fenced render, Markdown/code streaming and embedded JSON prose",
+  "PASS ordinary simulated streaming retains GenUI cards",
+  {
+    "layout": {
+      "sizes": [
+        27.3792,
+        17.36
+      ],
+      "colors": [
+        "rgb(47, 107, 55)",
+        "rgb(163, 58, 50)"
+      ],
+      "del": "line-through",
+      "ins": "underline",
+      "mark": "rgb(227, 238, 247)",
+      "overflow": 0,
+      "documentOverflow": 0
+    },
+    "viewport": {
+      "width": 1280,
+      "height": 900
+    }
+  },
+  {
+    "layout": {
+      "sizes": [
+        27.3792,
+        17.36
+      ],
+      "colors": [
+        "rgb(47, 107, 55)",
+        "rgb(163, 58, 50)"
+      ],
+      "del": "line-through",
+      "ins": "underline",
+      "mark": "rgb(236, 236, 255)",
+      "overflow": 0,
+      "documentOverflow": 0
+    },
+    "viewport": {
+      "width": 1280,
+      "height": 900
+    }
+  },
+  {
+    "layout": {
+      "sizes": [
+        27.3792,
+        17.36
+      ],
+      "colors": [
+        "rgb(150, 201, 154)",
+        "rgb(240, 154, 145)"
+      ],
+      "del": "line-through",
+      "ins": "underline",
+      "mark": "rgb(43, 49, 90)",
+      "overflow": 0,
+      "documentOverflow": 0
+    },
+    "viewport": {
+      "width": 1280,
+      "height": 900
+    }
+  },
+  {
+    "layout": {
+      "sizes": [
+        23.0144,
+        15.7325
+      ],
+      "colors": [
+        "rgb(47, 107, 55)",
+        "rgb(163, 58, 50)"
+      ],
+      "del": "line-through",
+      "ins": "underline",
+      "mark": "rgb(236, 236, 255)",
+      "overflow": 0,
+      "documentOverflow": 0
+    },
+    "viewport": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "PASS Chrome: real chat → real mentor.handle/mock rpc; quote/critique/selection; malformed/Markdown/XSS; zero-API demo; light/dark/390px"
+]

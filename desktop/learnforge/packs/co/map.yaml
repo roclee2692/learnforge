@@ -1,0 +1,32 @@
+# 能力地图：章节 → 知识点 → 前置依赖
+chapters:
+  - id: co.data
+    name: 数据的表示与运算
+    concepts:
+      - {id: co.data.repr, name: 数制转换与机器数编码}
+      - {id: co.data.fixed, name: 定点数原码/补码/移码, prereq: [co.data.repr]}
+      - {id: co.data.float, name: IEEE 754 浮点数表示与运算, prereq: [co.data.fixed]}
+      - {id: co.data.check, name: 奇偶/海明/CRC 校验码, prereq: [co.data.repr]}
+  - id: co.alu
+    name: 运算方法与运算器
+    concepts:
+      - {id: co.alu.booth, name: 定点乘除（Booth/原码/恢复余数）, prereq: [co.data.fixed]}
+      - {id: co.alu.adder, name: 加法器与 ALU 设计, prereq: [co.data.fixed]}
+  - id: co.mem
+    name: 存储系统
+    concepts:
+      - {id: co.mem.hier, name: 存储层次与局部性}
+      - {id: co.mem.cache, name: Cache 映射/替换/AMAT, prereq: [co.mem.hier]}
+      - {id: co.mem.main, name: 主存字位扩展与多体交叉, prereq: [co.mem.hier]}
+      - {id: co.mem.virtual, name: 虚拟存储与页表, prereq: [co.mem.cache]}
+  - id: co.cpu
+    name: 中央处理器
+    concepts:
+      - {id: co.cpu.isa, name: 指令系统与寻址方式}
+      - {id: co.cpu.pipeline, name: 流水线冒险与转发, prereq: [co.cpu.isa]}
+      - {id: co.cpu.control, name: 硬布线与微程序控制器, prereq: [co.cpu.isa]}
+  - id: co.io
+    name: 输入输出系统
+    concepts:
+      - {id: co.io.bus, name: 总线与带宽}
+      - {id: co.io.system, name: I/O 方式（中断/DMA）, prereq: [co.io.bus]}

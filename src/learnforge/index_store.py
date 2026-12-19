@@ -36,7 +36,7 @@ def clear_cache() -> None:
 
 _ALLOWED_LEDGER = {
     "attempts.jsonl", "errors.jsonl", "holdout.jsonl", "sessions.jsonl",
-    "chunks.jsonl", "chunk_reviews.jsonl",
+    "chunks.jsonl", "chunk_reviews.jsonl", "review_queue.jsonl", "reviews.jsonl",
 }
 
 
@@ -99,7 +99,11 @@ class IndexStore:
                 con.close()
                 self.reset()
                 con = sqlite3.connect(str(self.db_path), timeout=30.0, isolation_level=None)
-            self._init_schema(con)
+            if ver != SCHEMA_VERSION:
+                self._init_schema(con)
+        except sqlite3.OperationalError:
+            con.close()
+            raise
         except sqlite3.DatabaseError:
             try:
                 con.close()
@@ -367,6 +371,21 @@ class IndexStore:
         with _cache_lock():
             _CACHE[key] = (sig, out)
         return list(out)
+
+    def attempt_summary(self, rel: str = "ledger/attempts.jsonl", *, sync: bool = True) -> dict:
+        """按题号前缀聚合作答数与最新时间；避免 overview 冷路径反序列化万级记录。"""
+        if sync:
+            self.sync([rel])
+        con = self._connect()
+        try:
+            rows = con.execute(
+                "SELECT substr(q,1,instr(q,'-')-1) AS pack, COUNT(*), MAX(t) "
+                "FROM attempt_fields WHERE rel=? GROUP BY 1", (rel,)).fetchall()
+        finally:
+            con.close()
+        by_pack = {str(p): int(n) for p, n, _t in rows if p}
+        last = max((str(t) for _p, _n, t in rows if t), default=None)
+        return {"total": sum(by_pack.values()), "by_pack": by_pack, "last": last}
 
     def attempt_records(self, rel: str = "ledger/attempts.jsonl", *, pack: str | None = None) -> list[dict]:
         p = self._path(rel)

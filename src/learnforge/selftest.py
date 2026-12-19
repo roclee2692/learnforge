@@ -154,7 +154,8 @@ def _v2_invariants():
     from . import __version__, chunks, events, migrate, provenance, sandbox, store, verifiers, web
     checks = {}
     try:
-        checks["version_2"] = str(__version__).startswith("2.")
+        # v3 keeps every v2 invariant; this key remains for old report consumers.
+        checks["version_2"] = str(__version__).startswith(("2.", "3."))
         r = provenance.enforce_evidence_policy({
             "title": "课程软文", "summary": "限时优惠", "source": "x", "kind": "method",
             "evidence_level": "high", "applicability": "通用", "source_type": "official",

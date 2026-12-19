@@ -75,8 +75,9 @@ def cmd_init_data(a):
                               "migrated_at": stamp(), "migrated_by": "learnforge-init"},
                              ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     IndexStore(root).sync()
-    register(root)
-    emit({"data": str(root), "registered": True, "packs_installed": installed},
+    if not getattr(a, "no_register", False):
+        register(root)
+    emit({"data": str(root), "registered": not getattr(a, "no_register", False), "packs_installed": installed},
          lambda o: print(f"数据仓库就绪：{o['data']}" + (f"；装入学科包 {', '.join(installed)}" if installed else "")))
 
 
@@ -472,6 +473,14 @@ def cmd_mcp(a):
     mcp_server.main()
 
 
+def cmd_acp(a):
+    from . import acp_bridge
+    if getattr(a, "http", False):
+        acp_bridge.serve_http(a.port)
+    else:
+        acp_bridge.main()
+
+
 def cmd_serve(a):
     from . import web
     web.serve(a.port, a.open)
@@ -480,6 +489,34 @@ def cmd_serve(a):
 def cmd_where(a):
     data = Data()
     emit({"data": str(data.root), "packs": data.packs()}, lambda o: print(o["data"]))
+
+
+def cmd_beta(a):
+    """Beta maintenance commands; all repository paths are explicit."""
+    from . import migrate31
+    paths = [Path(p) for p in a.paths]
+    if a.beta_action == "inspect" and len(paths) == 1:
+        emit(migrate31.inspect(paths[0]))
+    elif a.beta_action == "migrate" and len(paths) == 2:
+        emit(migrate31.migrate(paths[0], paths[1]))
+    elif a.beta_action == "quarantine" and len(paths) == 1:
+        emit(migrate31.open_quarantine(paths[0]))
+    elif a.beta_action == "reprocess" and len(paths) == 2:
+        emit(migrate31.reprocess(paths[0], a.paths[1], _json_payload(a.file)))
+    elif a.beta_action == "rollback" and len(paths) == 2:
+        emit(migrate31.rollback(paths[0], paths[1]))
+    elif a.beta_action in ("recover", "rebuild", "snapshot") and 1 <= len(paths) <= 2:
+        from . import service
+        data = Data(paths[0])
+        if a.beta_action == "recover":
+            emit(service.recover_submissions_tool(data)["data"])
+        elif a.beta_action == "rebuild":
+            emit(service.rebuild_derived_tool(data)["data"])
+        else:
+            emit(service.submission_snapshot_tool(data, session_id=a.paths[1] if len(paths) == 2 else "")["data"])
+    else:
+        raise LFError("参数形式：inspect 源库 | migrate 源库 新库 | quarantine 新库 | "
+                      "reprocess 新库 隔离编号 --file 修复.json | rollback 源库 新库")
 
 
 def cmd_note(a):
@@ -894,6 +931,7 @@ def build() -> argparse.ArgumentParser:
     s.add_argument("dir")
     s.add_argument("--packs", help="只装这些学科包，逗号分隔，例如 os,db")
     s.add_argument("--no-packs", action="store_true", help="只建空仓库")
+    s.add_argument("--no-register", action="store_true", help="仅初始化，不更改全局数据路径")
     s.set_defaults(fn=cmd_init_data)
 
     s = sub.add_parser("init", help="新建学科包骨架（任意知识领域）")
@@ -1147,8 +1185,20 @@ def build() -> argparse.ArgumentParser:
     s.add_argument("--seed", type=int, default=0)
     s.set_defaults(fn=cmd_selftest)
 
+    s = sub.add_parser("beta", help="3.1 Beta：只读体检、复制迁移、隔离重处理与回退核验")
+    s.add_argument("beta_action", choices=["inspect", "migrate", "quarantine", "reprocess", "rollback",
+                                           "recover", "rebuild", "snapshot"])
+    s.add_argument("paths", nargs="+")
+    s.add_argument("--file", help="reprocess：包含 record 和 note 的修复 JSON")
+    s.set_defaults(fn=cmd_beta)
+
     s = sub.add_parser("mcp", help="以 MCP 服务（stdio）运行，给 Claude 桌面版、Claude Code、Codex 等宿主加载")
     s.set_defaults(fn=cmd_mcp)
+
+    s = sub.add_parser("acp", help="以 ACP JSON-RPC 本地桥运行（stdio；--http 为本地回环）")
+    s.add_argument("--http", action="store_true", help="启动本地 HTTP POST /acp")
+    s.add_argument("--port", type=int, default=8767)
+    s.set_defaults(fn=cmd_acp)
 
     s = sub.add_parser("serve", help="启动本地网页版")
     s.add_argument("--port", type=int, default=8765)

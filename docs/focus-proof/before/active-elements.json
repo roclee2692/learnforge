@@ -1,0 +1,574 @@
+{
+  "phase": "before",
+  "records": [
+    {
+      "case": "enter-next-q5-q6",
+      "key": "Enter",
+      "start": 5,
+      "end": 6,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-next-q5-q6-before.png"
+      },
+      "passed": false,
+      "error": "Locator expected to be focused\nActual value: inactive \nCall log:\n  - Expect \"to_be_focused\" with timeout 1200ms\n  - waiting for locator(\"#cards-question\")\n    5 × locator resolved to <h2 id=\"cards-question\">Translate into English: 几个月后，我终于能独立解决这些问题了，我为自己感到…</h2>\n      - unexpected value \"inactive\"\n",
+      "after": {
+        "activeElement": {
+          "tag": "BODY",
+          "id": "",
+          "text": "← 探索台主题：跟随系统连接 API英语语法练习互动答题卡已暂存已答 0 / 6123456第 6 题　/　主观题Translate into English: 几个月后，我终于能独立解决这些问题了，我为自己感到骄傲。上一题下一题交卷自动暂存到本地服务。交卷后查看解析，主观题可自行选择 AI 批改。连接 API关闭密钥是在哪个平台创建的？Riverapi.river.ai/v1DeepSeek 官网api.deepseek.com自定义AI 配置助手River · deepseek-ai/DeepSeek-V4.1-FlashAPI 参数与可复制配置POST https://api.river.ai/v1/chat/completions来源供核实 · https://docs.river.ai/guides/inference/{\n  \"protocol\": \"chat_completions\",\n  \"base_url\": \"https://api.river.ai/v1\",\n  \"model\": \"deepseek-ai/DeepSeek-V4.1-Flash\",\n  \"json_mode\": true,\n  \"source\": \"https://docs.river.ai/guides/inference/\"\n}River API Key仅发送给 api.river.ai。仅本次窗口使用，重载即清除。测试只发「只回复 OK」。后续请求包含本会话最近最多 16 条消息，共 16000 字，含已引用的笔记及实验。测试与对话均可能计费。测试并连接 River",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-next-q5-q6-after.png"
+      }
+    },
+    {
+      "case": "enter-previous-q2-q1",
+      "key": "Enter",
+      "start": 2,
+      "end": 1,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-previous-q2-q1-before.png"
+      },
+      "passed": false,
+      "error": "Locator expected to be focused\nActual value: inactive \nCall log:\n  - Expect \"to_be_focused\" with timeout 1200ms\n  - waiting for locator(\"#cards-question\")\n    5 × locator resolved to <h2 id=\"cards-question\">My teacher recommended some books ____ me.（请用“向某人…</h2>\n      - unexpected value \"inactive\"\n",
+      "after": {
+        "activeElement": {
+          "tag": "BODY",
+          "id": "",
+          "text": "← 探索台主题：跟随系统连接 API英语语法练习互动答题卡已暂存已答 0 / 6123456第 1 题　/　单选题My teacher recommended some books ____ me.（请用“向某人推荐某物”的结构，明确 me 是接收推荐的人。）AtoBforCwithDat上一题下一题交卷自动暂存到本地服务。交卷后查看解析，主观题可自行选择 AI 批改。连接 API关闭密钥是在哪个平台创建的？Riverapi.river.ai/v1DeepSeek 官网api.deepseek.com自定义AI 配置助手River · deepseek-ai/DeepSeek-V4.1-FlashAPI 参数与可复制配置POST https://api.river.ai/v1/chat/completions来源供核实 · https://docs.river.ai/guides/inference/{\n  \"protocol\": \"chat_completions\",\n  \"base_url\": \"https://api.river.ai/v1\",\n  \"model\": \"deepseek-ai/DeepSeek-V4.1-Flash\",\n  \"json_mode\": true,\n  \"source\": \"https://docs.river.ai/guides/inference/\"\n}River API Key仅发送给 api.river.ai。仅本次窗口使用，重载即清除。测试只发「只回复 OK」。后续请求包含本会话最近最多 16 条消息，共 16000 字，含已引用的笔记及实验。测试与对话均可能计费。测试并连接 River",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-previous-q2-q1-after.png"
+      }
+    },
+    {
+      "case": "enter-next-q3-q4",
+      "key": "Enter",
+      "start": 3,
+      "end": 4,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-next-q3-q4-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-next-q3-q4-after.png"
+      }
+    },
+    {
+      "case": "enter-previous-q4-q3",
+      "key": "Enter",
+      "start": 4,
+      "end": 3,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-previous-q4-q3-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-previous-q4-q3-after.png"
+      }
+    },
+    {
+      "case": "enter-leave-first-q1-q2",
+      "key": "Enter",
+      "start": 1,
+      "end": 2,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-leave-first-q1-q2-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-leave-first-q1-q2-after.png"
+      }
+    },
+    {
+      "case": "enter-leave-last-q6-q5",
+      "key": "Enter",
+      "start": 6,
+      "end": 5,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-leave-last-q6-q5-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-leave-last-q6-q5-after.png"
+      }
+    },
+    {
+      "case": "enter-direct-q3-q1",
+      "key": "Enter",
+      "start": 3,
+      "end": 1,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "1",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-direct-q3-q1-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "1",
+          "class": "",
+          "disabled": false,
+          "current": "step",
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-direct-q3-q1-after.png"
+      }
+    },
+    {
+      "case": "enter-direct-q1-q6",
+      "key": "Enter",
+      "start": 1,
+      "end": 6,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "6",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-direct-q1-q6-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "6",
+          "class": "",
+          "disabled": false,
+          "current": "step",
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-direct-q1-q6-after.png"
+      }
+    },
+    {
+      "case": "enter-direct-q6-q3",
+      "key": "Enter",
+      "start": 6,
+      "end": 3,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "3",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-direct-q6-q3-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "3",
+          "class": "",
+          "disabled": false,
+          "current": "step",
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/enter-direct-q6-q3-after.png"
+      }
+    },
+    {
+      "case": "space-next-q5-q6",
+      "key": "Space",
+      "start": 5,
+      "end": 6,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-next-q5-q6-before.png"
+      },
+      "passed": false,
+      "error": "Locator expected to be focused\nActual value: inactive \nCall log:\n  - Expect \"to_be_focused\" with timeout 1200ms\n  - waiting for locator(\"#cards-question\")\n    5 × locator resolved to <h2 id=\"cards-question\">Translate into English: 几个月后，我终于能独立解决这些问题了，我为自己感到…</h2>\n      - unexpected value \"inactive\"\n",
+      "after": {
+        "activeElement": {
+          "tag": "BODY",
+          "id": "",
+          "text": "← 探索台主题：跟随系统连接 API英语语法练习互动答题卡已暂存已答 0 / 6123456第 6 题　/　主观题Translate into English: 几个月后，我终于能独立解决这些问题了，我为自己感到骄傲。上一题下一题交卷自动暂存到本地服务。交卷后查看解析，主观题可自行选择 AI 批改。连接 API关闭密钥是在哪个平台创建的？Riverapi.river.ai/v1DeepSeek 官网api.deepseek.com自定义AI 配置助手River · deepseek-ai/DeepSeek-V4.1-FlashAPI 参数与可复制配置POST https://api.river.ai/v1/chat/completions来源供核实 · https://docs.river.ai/guides/inference/{\n  \"protocol\": \"chat_completions\",\n  \"base_url\": \"https://api.river.ai/v1\",\n  \"model\": \"deepseek-ai/DeepSeek-V4.1-Flash\",\n  \"json_mode\": true,\n  \"source\": \"https://docs.river.ai/guides/inference/\"\n}River API Key仅发送给 api.river.ai。仅本次窗口使用，重载即清除。测试只发「只回复 OK」。后续请求包含本会话最近最多 16 条消息，共 16000 字，含已引用的笔记及实验。测试与对话均可能计费。测试并连接 River",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-next-q5-q6-after.png"
+      }
+    },
+    {
+      "case": "space-previous-q2-q1",
+      "key": "Space",
+      "start": 2,
+      "end": 1,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-previous-q2-q1-before.png"
+      },
+      "passed": false,
+      "error": "Locator expected to be focused\nActual value: inactive \nCall log:\n  - Expect \"to_be_focused\" with timeout 1200ms\n  - waiting for locator(\"#cards-question\")\n    5 × locator resolved to <h2 id=\"cards-question\">My teacher recommended some books ____ me.（请用“向某人…</h2>\n      - unexpected value \"inactive\"\n",
+      "after": {
+        "activeElement": {
+          "tag": "BODY",
+          "id": "",
+          "text": "← 探索台主题：跟随系统连接 API英语语法练习互动答题卡已暂存已答 0 / 6123456第 1 题　/　单选题My teacher recommended some books ____ me.（请用“向某人推荐某物”的结构，明确 me 是接收推荐的人。）AtoBforCwithDat上一题下一题交卷自动暂存到本地服务。交卷后查看解析，主观题可自行选择 AI 批改。连接 API关闭密钥是在哪个平台创建的？Riverapi.river.ai/v1DeepSeek 官网api.deepseek.com自定义AI 配置助手River · deepseek-ai/DeepSeek-V4.1-FlashAPI 参数与可复制配置POST https://api.river.ai/v1/chat/completions来源供核实 · https://docs.river.ai/guides/inference/{\n  \"protocol\": \"chat_completions\",\n  \"base_url\": \"https://api.river.ai/v1\",\n  \"model\": \"deepseek-ai/DeepSeek-V4.1-Flash\",\n  \"json_mode\": true,\n  \"source\": \"https://docs.river.ai/guides/inference/\"\n}River API Key仅发送给 api.river.ai。仅本次窗口使用，重载即清除。测试只发「只回复 OK」。后续请求包含本会话最近最多 16 条消息，共 16000 字，含已引用的笔记及实验。测试与对话均可能计费。测试并连接 River",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-previous-q2-q1-after.png"
+      }
+    },
+    {
+      "case": "space-next-q3-q4",
+      "key": "Space",
+      "start": 3,
+      "end": 4,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-next-q3-q4-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-next-q3-q4-after.png"
+      }
+    },
+    {
+      "case": "space-previous-q4-q3",
+      "key": "Space",
+      "start": 4,
+      "end": 3,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-previous-q4-q3-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-previous-q4-q3-after.png"
+      }
+    },
+    {
+      "case": "space-leave-first-q1-q2",
+      "key": "Space",
+      "start": 1,
+      "end": 2,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-leave-first-q1-q2-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "下一题",
+          "class": "cards-next",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-leave-first-q1-q2-after.png"
+      }
+    },
+    {
+      "case": "space-leave-last-q6-q5",
+      "key": "Space",
+      "start": 6,
+      "end": 5,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-leave-last-q6-q5-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "上一题",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-leave-last-q6-q5-after.png"
+      }
+    },
+    {
+      "case": "space-direct-q3-q1",
+      "key": "Space",
+      "start": 3,
+      "end": 1,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "1",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-direct-q3-q1-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "1",
+          "class": "",
+          "disabled": false,
+          "current": "step",
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-direct-q3-q1-after.png"
+      }
+    },
+    {
+      "case": "space-direct-q1-q6",
+      "key": "Space",
+      "start": 1,
+      "end": 6,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "6",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-direct-q1-q6-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "6",
+          "class": "",
+          "disabled": false,
+          "current": "step",
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-direct-q1-q6-after.png"
+      }
+    },
+    {
+      "case": "space-direct-q6-q3",
+      "key": "Space",
+      "start": 6,
+      "end": 3,
+      "before": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "3",
+          "class": "",
+          "disabled": false,
+          "current": null,
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-direct-q6-q3-before.png"
+      },
+      "passed": true,
+      "after": {
+        "activeElement": {
+          "tag": "BUTTON",
+          "id": "",
+          "text": "3",
+          "class": "",
+          "disabled": false,
+          "current": "step",
+          "visible": true
+        },
+        "screenshot": "docs/focus-proof/before/space-direct-q6-q3-after.png"
+      }
+    }
+  ],
+  "failures": [
+    "enter-next-q5-q6",
+    "enter-previous-q2-q1",
+    "space-next-q5-q6",
+    "space-previous-q2-q1"
+  ],
+  "pageErrors": []
+}

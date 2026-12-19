@@ -31,7 +31,7 @@ class RpcError(Exception):
         super().__init__(message)
 UI_EXT = "io.modelcontextprotocol/ui"
 INSTRUCTIONS = (
-    "LearnForge 学习引擎。出题用 lf_quiz / lf_practice / lf_gen（界面里作答，答案绝不在交卷前下发），"
+    "任意领域用 lf_goal_start 建目标，lf_goal_resume 续学，lf_goal_observe 记录本人观察。LearnForge 学习引擎。出题用 lf_quiz / lf_practice / lf_gen（界面里作答，答案绝不在交卷前下发），"
     "复习建议和进度用 lf_dashboard，通用领域规划与前人经验用 lf_study_plan / lf_skill_*，"
     "多源研读导出用 lf_notebooklm_export。判分只能用 lf_submit，不要自己判；"
     "答错要用 lf_tag_error 记错因（固定词表）。讲题前先调 lf_explain_context，计算过程以验算器为准。"
@@ -79,6 +79,22 @@ def _web_disabled() -> bool:
     return False
 
 
+def matching_web(port):
+    from http.client import HTTPConnection, HTTPException
+    from .journeys import identity
+    conn = HTTPConnection("127.0.0.1", port, timeout=1)
+    try:
+        conn.request("GET", "/api/workspace")
+        res = conn.getresponse()
+        if res.status == 200 and json.loads(res.read(4096)) == identity(Data()):
+            return f"http://127.0.0.1:{port}"
+    except (ValueError, HTTPException, OSError, LFError):
+        pass
+    finally:
+        conn.close()
+    return None
+
+
 def ensure_web() -> str | None:
     """看不到题卡的通道（只回传文字）也要能做题：确保本机网页版在跑，返回它的地址。
 
@@ -91,7 +107,7 @@ def ensure_web() -> str | None:
     port = int(os.environ.get("LF_WEB_PORT", "8765"))
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=0.3):
-            return f"http://127.0.0.1:{port}"
+            return matching_web(port)
     except OSError:
         pass
     try:
@@ -103,7 +119,7 @@ def ensure_web() -> str | None:
             try:
                 with socket.create_connection(("127.0.0.1", port), timeout=0.2):
                     log("web_started", port=port)
-                    return f"http://127.0.0.1:{port}"
+                    return matching_web(port)
             except OSError:
                 continue
     except OSError as e:
@@ -125,12 +141,14 @@ def web_link(name: str, data: dict) -> str | None:
 class Server:
     def __init__(self, data: Data | None = None, auto_web: bool | None = None):
         self.client_ui = False
+        self.v3 = False
         self._data = data
         self._auto_web = auto_web
 
     def tools(self) -> list:
         out = []
-        for t in service.TOOLS:
+        tools = list(service.TOOLS) + (list(service.V3_TOOLS) if self.v3 else [])
+        for t in tools:
             meta = {}
             if t.get("ui"):
                 meta = {"ui": {"resourceUri": ui_uri()}, "ui/resourceUri": ui_uri()}
@@ -154,6 +172,8 @@ class Server:
         if method == "initialize":
             caps = params.get("capabilities") or {}
             self.client_ui = UI_EXT in (caps.get("extensions") or {})
+            ext = caps.get("extensions") or {}
+            self.v3 = bool(caps.get("learnforge_v3") or caps.get("io.learnforge/v3") or "io.learnforge/v3" in ext)
             return {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
                     "capabilities": {"tools": {}, "resources": {}, "extensions": {UI_EXT: {}}},
                     "serverInfo": {"name": "learnforge", "version": __version__},
@@ -180,9 +200,11 @@ class Server:
                 args = {}
             if not isinstance(args, dict):
                 raise RpcError(-32602, "arguments 必须是 JSON 对象")
-            tool = next((t for t in service.TOOLS if t["name"] == name), None)
+            tool = next((t for t in service.all_tools() if t["name"] == name), None)
             if tool is None:
                 raise RpcError(-32601, f"未知工具：{name}")
+            if tool in service.V3_TOOLS and not self.v3:
+                raise RpcError(-32601, f"v3 工具需要客户端声明 io.learnforge/v3 扩展：{name}")
             required = (tool.get("schema") or {}).get("required") or []
             missing = [k for k in required if k not in args]
             if missing:
@@ -195,6 +217,10 @@ class Server:
                 return {"content": [{"type": "text", "text": f"出错：{e}"}], "isError": True}
             text = r["text"]
             allow_web = (not _web_disabled()) if self._auto_web is None else self._auto_web
+            if allow_web and name in ("lf_goal_start", "lf_goal_resume", "lf_goal_observe") and r["data"].get("id"):
+                base = ensure_web()
+                if base:
+                    text += f"\n打开学习目标 {base}/studio?goal={r['data']['id']}"
             if allow_web and params["name"] in ("lf_quiz", "lf_practice", "lf_dashboard"):
                 link = web_link(params["name"], r["data"])
                 if link:

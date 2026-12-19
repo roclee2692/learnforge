@@ -61,8 +61,12 @@ def lock_path(path: Path) -> Path:
     return p.with_name(f".{p.name}.lock")
 
 
+class LockBusy(Exception):
+    """Non-blocking lock contention, distinct from storage failures."""
+
+
 @contextlib.contextmanager
-def file_lock(path: Path, *, shared: bool = False, create: bool = True):
+def file_lock(path: Path, *, shared: bool = False, create: bool = True, blocking: bool = True):
     """跨进程文件锁（fcntl.flock）+ 进程内线程锁。
 
     同一进程的多个线程先走线程锁，避免 flock 语义在不同平台上的差异；
@@ -71,7 +75,9 @@ def file_lock(path: Path, *, shared: bool = False, create: bool = True):
     lp = lock_path(Path(path))
     key = os.path.realpath(str(lp))
     tl = _thread_lock(key)
-    with tl:
+    if not tl.acquire(blocking=blocking):
+        raise LockBusy()
+    try:
         counts = getattr(_HELD, "counts", None)
         if counts is None:
             counts = {}
@@ -85,7 +91,13 @@ def file_lock(path: Path, *, shared: bool = False, create: bool = True):
         counts[key] = counts.get(key, 0) + 1
         try:
             if fd is not None and fcntl is not None:
-                fcntl.flock(fd, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+                flags = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
+                try:
+                    fcntl.flock(fd, flags if blocking else flags | fcntl.LOCK_NB)
+                except BlockingIOError as exc:
+                    if blocking:
+                        raise
+                    raise LockBusy() from exc
             yield
         finally:
             counts[key] = counts.get(key, 1) - 1
@@ -98,6 +110,8 @@ def file_lock(path: Path, *, shared: bool = False, create: bool = True):
                     except OSError:
                         pass
                 os.close(fd)
+    finally:
+        tl.release()
 
 
 # ---------------------------------------------------------------- 原子写与 ETag
@@ -614,9 +628,22 @@ def _meta_set(root: Path, key: str, sig, value) -> None:
 
 
 class Data:
-    def __init__(self, root: Path | None = None):
+    def __init__(self, root: Path | None = None, *, overview_read: bool = False):
         self.root = root or data_root()
         self.cfg = load_yaml(self.root / MARKER, {}) or {}
+        if (self.root / "ledger" / ".committed-session.json").exists():
+            from .service import recover_session
+            if overview_read:
+                # A writer holds the session lock until projection publication.
+                # Only overview can read the last complete snapshot while busy.
+                from .service import _project_commit
+                try:
+                    with file_lock(self.p("ledger", "sessions.sessionlock"), blocking=False):
+                        _project_commit(self, self.p("ledger", ".committed-session.json"))
+                except LockBusy:
+                    pass
+            else:
+                recover_session(self)
 
     # 路径
     def p(self, *parts) -> Path:
@@ -774,13 +801,19 @@ class Data:
 
     # 记录
     def attempts(self) -> list:
+        """Raw attempt history, including superseded review verdicts."""
         return read_jsonl(self.attempts_path)
+
+    def current_attempts(self) -> list:
+        """Effective graded conclusions; revoked/unknown reviews are excluded."""
+        from .submissions31 import effective_attempts
+        return effective_attempts(self)
 
     def errors(self) -> list:
         return read_jsonl(self.errors_path)
 
     def open_errors(self) -> dict:
-        """当前未订正的错题：qid → 最近一次错因记录。errors.jsonl 是事件流，fix 事件关闭之前的 open。"""
+        """Raw error-event projection retained for compatibility and audit."""
         state: dict = {}
         for e in self.errors():
             if e.get("event") == "fix" or e.get("fixed") is True:
@@ -788,3 +821,7 @@ class Data:
             else:
                 state[e["q"]] = e
         return state
+
+    def current_errors(self) -> dict:
+        from .submissions31 import effective_errors
+        return effective_errors(self)

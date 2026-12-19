@@ -1,0 +1,12 @@
+source: estimate
+weights:
+  linux.perm: 25
+  linux.pipe: 30
+  linux.proc: 30
+  linux.env: 15
+  linux.awk_sed: 0
+  linux.systemd: 0
+types:
+  calc: 0.5
+  choice: 0.3
+  short: 0.2

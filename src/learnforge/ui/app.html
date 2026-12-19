@@ -95,6 +95,16 @@ label.k input.wide{width:240px}
 .out{white-space:pre-wrap;background:var(--bg2);border:1px solid var(--bd);border-radius:var(--r);padding:10px 12px;font-size:13px;margin-top:8px;overflow-x:auto}
 .st-unseen{color:var(--tx3)}.st-weak{color:var(--bad)}.st-shaky{color:var(--warn)}.st-ok{color:var(--acc)}.st-solid{color:var(--ok)}
 .barfill{height:6px;background:var(--acc);border-radius:3px;min-width:2px}
+
+.genui-card{background:var(--bg);border:1px solid var(--bd);border-radius:12px;padding:12px 14px;margin:8px 0}
+.genui-card h4{font-size:14px;margin:0 0 6px}
+.genui-card p{margin:0 0 6px;font-size:14px;white-space:pre-wrap}
+.genui-card .genui-note{font-size:12px;color:var(--tx2)}
+.genui-option{display:block;width:100%;text-align:left;margin:4px 0;font-size:13px}
+.genui-link{font-size:13px;display:block;margin:4px 0;overflow-wrap:anywhere}
+.genui-tag{font-size:11px;border-radius:999px;padding:1px 8px;background:var(--bg2);color:var(--tx2);margin-right:4px}
+.genui-reject{background:var(--badbg);color:var(--bad);font-size:13px;border-radius:8px;padding:8px 10px}
+
 @media (max-width:480px){
   main{padding:10px 10px 24px}
   .card{padding:12px}
@@ -116,11 +126,18 @@ label.k input.wide{width:240px}
     </nav>
   </header>
   <div id="app"><p class="sub">正在加载……</p></div>
+  <section id="genui-host" class="card" hidden aria-label="声明式学习组件">
+    <div class="qh"><b>AI 学习组件</b><span id="genui-note" class="sub">来自 MCP 宿主的声明式卡片</span></div>
+    <div id="genui-body"></div>
+  </section>
 </main>
 <script>
 const IN_HOST = window.parent !== window && !new URLSearchParams(location.search).has("standalone");
 const $app = document.getElementById("app");
 const $nav = document.getElementById("nav");
+const $genui = document.getElementById("genui-host");
+const $genuiBody = document.getElementById("genui-body");
+const $genuiNote = document.getElementById("genui-note");
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt = v => Array.isArray(v) ? v.map(fmt).join("，") : v && typeof v === "object" ? Object.entries(v).map(([k, x]) => `${k} = ${fmt(x)}`).join("；") : v === true ? "是" : v === false ? "否" : String(v);
 const PACK_LABELS = {os:"操作系统", db:"数据库原理", cn:"计算机网络", co:"计算机组成原理", compiler:"编译原理", ds:"数据结构与算法", linux:"Linux 工程实战", dip:"数字图像处理与 CV", german:"德语 A1-B1"};
@@ -142,6 +159,7 @@ window.addEventListener("message", e => {
     m.error ? p.rej(new Error(m.error.message || "出错")) : p.res(m.result);
   } else if (m.method === "ui/notifications/tool-result") {
     render(m.params?.structuredContent);
+    renderGenui(m.params?.structuredContent);
   } else if (m.method === "ui/notifications/host-context-changed") {
     applyContext(m.params);
   } else if ((m.method === "ui/resource-teardown" || m.method === "ping") && m.id != null) {
@@ -202,6 +220,7 @@ function packOptionsHtml(selected) {
 
 function render(data) {
   if (!data) return;
+  if (!data.view && (data.genui || data.components)) return;
   state.data = data; state.view = data.view;
   if (data.view === "quiz" || data.view === "generated") return renderQuiz(data);
   if (data.view === "result") return renderResult(data);
@@ -769,8 +788,131 @@ function initTheme() {
   }
 }
 
+
+/* ---------------- 声明式 GenUI 宿主渲染（安全白名单） ---------------- */
+const GENUI_TYPES = new Set(["text","callout","resourceList","dataTable","chart","functionSimulator","algorithmPlayer","schemaDiagram","sqlCompare","quiz","pronunciation","chunkReview","errorContrast","observation","diagnostics","studyPlan"]);
+function genuiUnsafe(value, depth = 0) {
+  if (depth > 8) return true;
+  if (typeof value === "string") {
+    if (value.length > 8000) return true;
+    return /<\s*\/?\s*(script|iframe|object|embed|svg|math|img|link|style)\b|javascript\s*:|vbscript\s*:|data\s*:\s*text\/html|\bon[a-z]{3,20}\s*=/i.test(value);
+  }
+  if (Array.isArray(value)) return value.length > 500 || value.some(v => genuiUnsafe(v, depth + 1));
+  if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) {
+      if (["answer","answers","explain","rubric","reference","solution","holdout","dataset_answer","grading_key"].includes(String(k).toLowerCase())) return true;
+      if (genuiUnsafe(v, depth + 1)) return true;
+    }
+  }
+  return false;
+}
+function genuiEl(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined) el.textContent = String(text);
+  return el;
+}
+function genuiBadge(text) { return genuiEl("span", "genui-tag", text); }
+function genuiAction(action, payload) {
+  const msg = {source: "learnforge-genui", action, ...payload, at: new Date().toISOString()};
+  if (IN_HOST) {
+    rpc("ui/message", {role: "user", content: [{type: "text", text: JSON.stringify(msg)}]}).catch(() => {});
+  }
+  if ($genuiNote) $genuiNote.textContent = "已回传宿主：" + action;
+}
+async function genuiSubmitQuiz(card, given, holder) {
+  if (!card.props.bankId) { genuiAction("quiz.submit", {componentId: card.id, given}); return; }
+  holder.textContent = "正在由 LearnForge 引擎判分…";
+  try {
+    const data = await callTool("lf_submit", {answers: [{q: card.props.bankId, given}]});
+    const r = (data && data.results && data.results[0]) || {};
+    holder.textContent = r.status === "correct" ? "判分：正确" : r.status === "wrong" ? "判分：需要订正。" + (r.feedback || "") : "已提交，等待批改。";
+    genuiAction("quiz.result", {componentId: card.id, qid: card.props.bankId, status: r.status || "pending"});
+  } catch (e) { holder.textContent = "判分失败：" + e.message; }
+}
+function renderGenui(data) {
+  if (!data || !$genui || !$genuiBody) return;
+  const env = data.genui && typeof data.genui === "object" ? data.genui
+    : (data.version === "1.0" ? data : (Array.isArray(data.components) ? {version: "1.0", components: data.components} : null));
+  if (!env) return;
+  if (genuiUnsafe(env)) {
+    $genui.hidden = false; $genuiBody.textContent = "";
+    const bad = genuiEl("div", "genui-reject", "组件载荷未通过安全校验（含脚本/内联事件/泄密字段），已拒绝渲染。");
+    $genuiBody.appendChild(bad); return;
+  }
+  const comps = Array.isArray(env.components) ? env.components.slice(0, 12) : [];
+  if (!comps.length) return;
+  $genui.hidden = false; $genuiBody.textContent = "";
+  if ($genuiNote) $genuiNote.textContent = "来自 MCP 宿主的声明式卡片 · " + comps.length + " 个组件";
+  comps.forEach(c => {
+    const type = c && c.type;
+    if (!GENUI_TYPES.has(type)) {
+      $genuiBody.appendChild(genuiEl("div", "genui-reject", "未注册组件已拒绝：" + String(type || "?")));
+      return;
+    }
+    const card = genuiEl("div", "genui-card");
+    const head = genuiEl("div", "qh");
+    head.appendChild(genuiBadge(type));
+    if (c.meta && c.meta.source) head.appendChild(genuiBadge({bank:"题库题",ai:"AI 动态题",variant:"错因变式",curated:"策展"}[c.meta.source] || "组件"));
+    card.appendChild(head);
+    const p = c.props || {};
+    if (type === "text") card.appendChild(genuiEl("p", "", p.text || ""));
+    else if (type === "callout") {
+      card.appendChild(genuiEl("h4", "", p.title || "提示"));
+      card.appendChild(genuiEl("p", "", p.text || ""));
+    } else if (type === "resourceList") {
+      (Array.isArray(p.items) ? p.items : []).slice(0, 8).forEach(it => {
+        const url = typeof it.url === "string" && /^https:\/\//.test(it.url) ? it.url : "#";
+        const a = genuiEl("a", "genui-link", it.title || it.url || "资源");
+        a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+        card.appendChild(a);
+      });
+    } else if (type === "quiz") {
+      card.appendChild(genuiEl("h4", "", p.stem || "练习题"));
+      const holder = genuiEl("div", "genui-note");
+      if (Array.isArray(p.options)) {
+        p.options.slice(0, 12).forEach(o => {
+          const b = genuiEl("button", "genui-option", (o.key ? o.key + ". " : "") + (o.label || ""));
+          b.type = "button";
+          b.onclick = () => genuiSubmitQuiz(c, o.key, holder);
+          card.appendChild(b);
+        });
+      } else if (p.kind === "judge") {
+        [["对", true], ["错", false]].forEach(([label, val]) => {
+          const b = genuiEl("button", "genui-option", label); b.type = "button";
+          b.onclick = () => genuiSubmitQuiz(c, val, holder); card.appendChild(b);
+        });
+      } else {
+        const ta = document.createElement("textarea"); ta.className = "mono"; ta.placeholder = "写下你的答案";
+        card.appendChild(ta);
+        const b = genuiEl("button", "genui-option", "提交这道题"); b.type = "button";
+        b.onclick = () => genuiSubmitQuiz(c, ta.value, holder); card.appendChild(b);
+      }
+      card.appendChild(holder);
+    } else if (type === "observation") {
+      card.appendChild(genuiEl("p", "", p.prompt || ""));
+      const ta = document.createElement("textarea"); card.appendChild(ta);
+      const b = genuiEl("button", "genui-option", "提交观察"); b.type = "button";
+      b.onclick = () => { genuiAction("observation.answer", {componentId: c.id, answer: ta.value}); };
+      card.appendChild(b);
+    } else if (type === "pronunciation") {
+      card.appendChild(genuiEl("h4", "", p.word || ""));
+      card.appendChild(genuiEl("p", "", (p.ipa ? p.ipa + " · " : "") + (p.meaning || "")));
+      card.appendChild(genuiEl("div", "genui-note", p.source === "dictionary" ? "词典录音" : p.source === "tts" ? "浏览器合成语音" : "无可用发音源"));
+    } else {
+      card.appendChild(genuiEl("p", "genui-note", "该组件在独立 Web 工作台中支持完整交互；宿主内嵌页先展示安全摘要。"));
+    }
+    $genuiBody.appendChild(card);
+  });
+}
+
 /* ---------------- 启动 ---------------- */
 (async () => {
+  // 浏览器直接打开 `/` 时进入 v3 AI 工作台；MCP 宿主内嵌与 ?legacy=1 保持原题卡。
+  if (!IN_HOST && !new URLSearchParams(location.search).has("legacy")) {
+    location.replace("/studio");
+    return;
+  }
   initTheme();
   if (!IN_HOST) {
     $nav.style.display = "flex";

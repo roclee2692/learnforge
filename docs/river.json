@@ -1,0 +1,7 @@
+{
+  "protocol": "chat_completions",
+  "base_url": "https://api.river.ai/v1",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "json_mode": true,
+  "source": "https://docs.river.ai/guides/inference/"
+}

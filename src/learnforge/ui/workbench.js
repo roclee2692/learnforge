@@ -10,7 +10,7 @@
     packs: [], pack: null, view: "dashboard", window: 5,
     page: 1, pageSize: 8, questions: [], questionPages: 1,
     draft: {}, dashboard: null, sandboxCases: null, tierEtag: null,
-    tierConcepts: [], sse: null, refreshTimer: null, filterTimer: null, toastTimer: null,
+    tierConcepts: [], tierEditing: false, sse: null, refreshTimer: null, filterTimer: null, toastTimer: null,
     submitting: false, pendingKey: null, pendingSig: null, helpReturnFocus: null,
     lastInput: null, llm: null
   };
@@ -143,7 +143,7 @@
     state.refreshTimer = setTimeout(function () {
       if (state.view === "dashboard") loadDashboard(true);
       if (state.view === "practice") { loadChunks(); }
-      if (state.view === "audit") loadAudit();
+      if (state.view === "audit" && !state.tierEditing) loadAudit();
     }, 260);
   }
 
@@ -1130,6 +1130,7 @@
   }
 
   function syncTierFields() {
+    state.tierEditing = true;
     var cid = $("#tier-concept").value;
     var c = state.tierConcepts.find(function (x) { return x.id === cid; });
     if (!c) return;
@@ -1160,6 +1161,7 @@
         applyTiers(fresh);
       } catch (e2) { /* noop */ }
       setText(status, failure);
+      state.tierEditing = false;
     }
   }
 

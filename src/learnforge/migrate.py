@@ -138,6 +138,8 @@ def migrate(root: Path, *, dry_run: bool = True, backup: bool = False) -> dict:
         raise LFError("拒绝迁移：数据仓库根包含 holdout 分量")
 
     before = current_version(root)
+    if before > SCHEMA_VERSION:
+        raise LFError(f"拒绝把较新版本 schema {before} 降级为 {SCHEMA_VERSION}；请使用支持该版本的引擎")
     plans = []
     total_scanned = total_changed = 0
     for f in _experience_files(root):

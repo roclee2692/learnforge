@@ -54,7 +54,10 @@ def _redact_obj(obj):
 
 
 def _norm_key(kind: str, title: str, summary: str) -> str:
-    base = f"{kind.strip().lower()}|{re.sub(r'\s+', ' ', title).strip().lower()}|{re.sub(r'\s+', ' ', summary).strip().lower()}"
+    # Keep the f-string compatible with Python 3.11 (no backslash in expression).
+    clean_title = re.sub(r"\s+", " ", title).strip().lower()
+    clean_summary = re.sub(r"\s+", " ", summary).strip().lower()
+    base = f"{kind.strip().lower()}|{clean_title}|{clean_summary}"
     return hashlib.sha256(base.encode("utf-8")).hexdigest()
 
 
