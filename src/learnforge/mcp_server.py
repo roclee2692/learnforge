@@ -3,6 +3,7 @@
 只用标准库实现 JSON-RPC：initialize / tools/list / tools/call / resources/list / resources/read / ping。
 支持 MCP Apps 扩展（io.modelcontextprotocol/ui，规范 2026-01-26）的宿主会把带 _meta.ui.resourceUri 的
 工具结果渲染成交互界面；不支持的宿主只看到 content 里的文字，功能不受影响。
+设置环境变量 LF_MCP_NO_WEB=1 可在测试或无界面环境禁用后台自动拉起 lf serve，避免串库或残留孤儿进程。
 """
 from __future__ import annotations
 
@@ -18,22 +19,43 @@ from . import __version__, service
 from .store import Data, LFError
 
 MIME = "text/html;profile=mcp-app"
+
+
+class RpcError(Exception):
+    """JSON-RPC 2.0 错误：未知工具 -32601、参数缺失/非法 -32602。"""
+
+    def __init__(self, code: int, message: str, data=None):
+        self.code = code
+        self.message = message
+        self.data = data
+        super().__init__(message)
 UI_EXT = "io.modelcontextprotocol/ui"
 INSTRUCTIONS = (
-    "LearnForge 学习引擎。出题用 lf_quiz / lf_practice（界面里作答），复习建议和进度用 lf_dashboard。"
-    "判分只能用 lf_submit，不要自己判；答错要用 lf_tag_error 记错因（固定词表）。讲题前先调 lf_explain_context，"
-    "计算过程以验算器为准。提示分三级（lf_hint），三级用完才给答案。不要读取 holdout/ 目录。"
+    "LearnForge 学习引擎。出题用 lf_quiz / lf_practice / lf_gen（界面里作答，答案绝不在交卷前下发），"
+    "复习建议和进度用 lf_dashboard，通用领域规划与前人经验用 lf_study_plan / lf_skill_*，"
+    "多源研读导出用 lf_notebooklm_export。判分只能用 lf_submit，不要自己判；"
+    "答错要用 lf_tag_error 记错因（固定词表）。讲题前先调 lf_explain_context，计算过程以验算器为准。"
+    "严禁读取 holdout/ 目录。"
 )
 
 
-LOG = Path(os.environ.get("LF_MCP_LOG", Path.home() / ".config" / "learnforge" / "mcp.log"))
+def _log_path() -> Path | None:
+    if os.environ.get("LF_MCP_NO_LOG", "").strip().lower() in ("1", "true", "yes"):
+        return None
+    env = os.environ.get("LF_MCP_LOG")
+    if env:
+        return Path(env)
+    return Path.home() / ".config" / "learnforge" / "mcp.log"
 
 
 def log(event: str, **kw):
     """排查宿主行为用：记录宿主发来的每个请求（方法名、工具名、客户端能力），不记录作答内容。"""
+    p = _log_path()
+    if p is None:
+        return
     try:
-        LOG.parent.mkdir(parents=True, exist_ok=True)
-        with LOG.open("a", encoding="utf-8") as f:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("a", encoding="utf-8") as f:
             f.write(json.dumps({"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "pid": os.getpid(), "event": event, **kw},
                                ensure_ascii=False) + "\n")
     except OSError:
@@ -50,28 +72,38 @@ def ui_uri() -> str:
     return f"ui://learnforge/app-{hashlib.sha1(ui_html().encode()).hexdigest()[:8]}.html"
 
 
-WEB_PORT = int(os.environ.get("LF_WEB_PORT", "8765"))
+def _web_disabled() -> bool:
+    for k in ("LF_MCP_NO_WEB", "LF_HEADLESS", "LF_NO_AUTO_WEB"):
+        if os.environ.get(k, "").strip().lower() in ("1", "true", "yes"):
+            return True
+    return False
 
 
 def ensure_web() -> str | None:
-    """看不到题卡的通道（只回传文字）也要能做题：确保本机网页版在跑，返回它的地址。"""
+    """看不到题卡的通道（只回传文字）也要能做题：确保本机网页版在跑，返回它的地址。
+
+    在测试/无界面环境（LF_MCP_NO_WEB=1）不自动拉起后台进程，避免跨 LF_DATA 串库或残留孤儿进程。
+    """
+    if _web_disabled():
+        return None
     import socket
     import subprocess
+    port = int(os.environ.get("LF_WEB_PORT", "8765"))
     try:
-        with socket.create_connection(("127.0.0.1", WEB_PORT), timeout=0.3):
-            return f"http://127.0.0.1:{WEB_PORT}"
+        with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+            return f"http://127.0.0.1:{port}"
     except OSError:
         pass
     try:
-        subprocess.Popen([sys.executable, "-m", "learnforge.cli", "serve", "--port", str(WEB_PORT)],
+        subprocess.Popen([sys.executable, "-m", "learnforge.cli", "serve", "--port", str(port)],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True)
         for _ in range(20):
             time.sleep(0.1)
             try:
-                with socket.create_connection(("127.0.0.1", WEB_PORT), timeout=0.2):
-                    log("web_started", port=WEB_PORT)
-                    return f"http://127.0.0.1:{WEB_PORT}"
+                with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                    log("web_started", port=port)
+                    return f"http://127.0.0.1:{port}"
             except OSError:
                 continue
     except OSError as e:
@@ -84,13 +116,17 @@ def web_link(name: str, data: dict) -> str | None:
     if not base:
         return None
     if data.get("view") == "quiz" and data.get("questions"):
-        return f"{base}/?view=quiz&ids={','.join(q['id'] for q in data['questions'])}"
+        ids = [q["id"] for q in data["questions"] if q.get("id")]
+        if ids:
+            return f"{base}/?view=quiz&ids={','.join(ids)}"
     return f"{base}/?view=dashboard"
 
 
 class Server:
-    def __init__(self):
+    def __init__(self, data: Data | None = None, auto_web: bool | None = None):
         self.client_ui = False
+        self._data = data
+        self._auto_web = auto_web
 
     def tools(self) -> list:
         out = []
@@ -128,7 +164,7 @@ class Server:
             return {"tools": self.tools()}
         if method == "resources/list":
             return {"resources": [{"uri": ui_uri(), "name": "LearnForge 界面",
-                                   "description": "题卡、判分结果、复习面板", "mimeType": MIME}]}
+                                   "description": "题卡、判分结果、复习面板、蓝图出题与技能进化", "mimeType": MIME}]}
         if method == "resources/read":
             uri = params.get("uri") or ""
             if not uri.startswith("ui://learnforge/app"):
@@ -136,12 +172,30 @@ class Server:
             return {"contents": [{"uri": uri, "mimeType": MIME, "text": ui_html(),
                                   "_meta": {"ui": {"prefersBorder": True}}}]}
         if method == "tools/call":
+            name = params.get("name")
+            args = params.get("arguments")
+            if not isinstance(name, str) or not name.strip():
+                raise RpcError(-32602, "tools/call 缺少字符串参数 name")
+            if args is None:
+                args = {}
+            if not isinstance(args, dict):
+                raise RpcError(-32602, "arguments 必须是 JSON 对象")
+            tool = next((t for t in service.TOOLS if t["name"] == name), None)
+            if tool is None:
+                raise RpcError(-32601, f"未知工具：{name}")
+            required = (tool.get("schema") or {}).get("required") or []
+            missing = [k for k in required if k not in args]
+            if missing:
+                raise RpcError(-32602, f"缺少必需参数：{', '.join(missing)}", {"missing": missing})
             try:
-                r = service.call(params["name"], params.get("arguments") or {}, Data())
-            except (LFError, KeyError, TypeError, ValueError) as e:
+                r = service.call(name, args, self._data or Data())
+            except TypeError as e:
+                raise RpcError(-32602, f"参数类型/数量不匹配：{e}") from e
+            except (LFError, KeyError, ValueError) as e:
                 return {"content": [{"type": "text", "text": f"出错：{e}"}], "isError": True}
             text = r["text"]
-            if params["name"] in ("lf_quiz", "lf_practice", "lf_dashboard"):
+            allow_web = (not _web_disabled()) if self._auto_web is None else self._auto_web
+            if allow_web and params["name"] in ("lf_quiz", "lf_practice", "lf_dashboard"):
                 link = web_link(params["name"], r["data"])
                 if link:
                     text += (f"\n\n如果用户的对话里没有出现可点的题卡，把这个链接原样发给用户，在浏览器里作答，"
@@ -151,26 +205,74 @@ class Server:
         raise NotImplementedError(method)
 
 
+MAX_LINE_BYTES = 1024 * 1024
+
+
+def _err(mid, code, message, data=None):
+    e = {"code": code, "message": message}
+    if data is not None:
+        e["data"] = data
+    return {"jsonrpc": "2.0", "id": mid, "error": e}
+
+
 def main():
     srv = Server()
     for line in sys.stdin:
-        line = line.strip()
-        if not line:
+        if not line.strip():
+            continue
+        if len(line.encode("utf-8")) > MAX_LINE_BYTES:
+            resp = _err(None, -32600, "请求行超过 1MB 上限")
+            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
             continue
         try:
             msg = json.loads(line)
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as e:
+            resp = _err(None, -32700, f"Parse error: {e}")
+            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+            continue
+        if not isinstance(msg, dict):
+            resp = _err(None, -32600, "Invalid Request：必须是 JSON 对象")
+            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+            continue
+        mid = msg.get("id")
+        if mid is not None and not isinstance(mid, (int, str)):
+            resp = _err(None, -32600, "Invalid Request：id 必须是整数、字符串或 null")
+            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+            continue
+        if msg.get("jsonrpc") != "2.0":
+            resp = _err(mid, -32600, "Invalid Request：jsonrpc 必须为 \"2.0\"")
+            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+            continue
+        if not isinstance(msg.get("method"), str) or not msg["method"].strip():
+            resp = _err(mid, -32600, "Invalid Request：method 必须是非空字符串")
+            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+            continue
+        if "params" in msg and not isinstance(msg["params"], dict):
+            resp = _err(mid, -32602, "Invalid params：params 必须是对象")
+            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
             continue
         if "id" not in msg:  # 通知（notifications/initialized 等）不用回复
             log("notification", method=msg.get("method"))
             continue
         try:
-            resp = {"jsonrpc": "2.0", "id": msg["id"], "result": srv.handle(msg)}
+            resp = {"jsonrpc": "2.0", "id": mid, "result": srv.handle(msg)}
+        except RpcError as e:
+            err = {"code": e.code, "message": e.message}
+            if e.data is not None:
+                err["data"] = e.data
+            resp = {"jsonrpc": "2.0", "id": mid, "error": err}
         except NotImplementedError as e:
-            resp = {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": f"未实现：{e}"}}
+            resp = _err(mid, -32601, f"未实现：{e}")
         except Exception as e:
             traceback.print_exc(file=sys.stderr)
-            resp = {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32000, "message": str(e)}}
+            resp = _err(mid, -32000, str(e))
         sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
         sys.stdout.flush()
 

@@ -17,9 +17,70 @@ def _norm(row):
     return tuple(round(v, 6) if isinstance(v, float) else v for v in row)
 
 
+def _mask(sql: str) -> str:
+    """把字符串字面量、引用标识符和注释的内容替换成空格（保留长度与换行）。
+
+    切分语句、找顶层 ORDER BY 都在掩码后的文本上做，
+    这样 'x;y'、'order by' 这类字面量和 -- order by 这类注释不会干扰解析。
+    """
+    out = list(sql)
+    i, n = 0, len(sql)
+
+    def blank(a, b):
+        for k in range(a, min(b, n)):
+            if out[k] != "\n":
+                out[k] = " "
+
+    while i < n:
+        ch = sql[i]
+        if ch in ("'", '"', "`"):
+            j = i + 1
+            while j < n:
+                if sql[j] == ch:
+                    if j + 1 < n and sql[j + 1] == ch:  # 相邻两个引号是转义，不是结束
+                        j += 2
+                        continue
+                    break
+                j += 1
+            blank(i, j + 1)
+            i = j + 1
+        elif ch == "[":  # [标识符] 写法
+            j = sql.find("]", i + 1)
+            j = n - 1 if j < 0 else j
+            blank(i, j + 1)
+            i = j + 1
+        elif sql.startswith("--", i):
+            j = sql.find("\n", i)
+            j = n if j < 0 else j
+            blank(i, j)
+            i = j
+        elif sql.startswith("/*", i):
+            j = sql.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            blank(i, j)
+            i = j
+        else:
+            i += 1
+    return "".join(out)
+
+
+def _split_statements(sql: str) -> list:
+    """按掩码后文本里顶层的 ';' 切分语句，返回原文切片；纯注释/空白段丢弃。"""
+    masked = _mask(sql)
+    stmts, start = [], 0
+    for i, ch in enumerate(masked):
+        if ch == ";":
+            if masked[start:i].strip():
+                stmts.append(sql[start:i])
+            start = i + 1
+    if masked[start:].strip():
+        stmts.append(sql[start:])
+    return stmts
+
+
 def _has_top_order_by(sql: str) -> bool:
     depth = 0
-    for m in re.finditer(r"\(|\)|\border\s+by\b", sql, re.I):
+    for m in re.finditer(r"\(|\)|\border\s+by\b", _mask(sql), re.I):
         tok = m.group(0)
         if tok == "(":
             depth += 1
@@ -30,12 +91,31 @@ def _has_top_order_by(sql: str) -> bool:
     return False
 
 
+_SQL_BUDGET = 5000  # 进度_handler 每 10000 条 VM 指令回调一次；上限约 5×10^7 条，防递归 CTE DoS
+
+
+def _authorizer(action, arg1, arg2, dbname, source):
+    """拒绝危险操作：ATTACH/DETACH（任意文件读写）、PRAGMA、虚拟表（可加载扩展）。"""
+    deny = {sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH, sqlite3.SQLITE_PRAGMA,
+            sqlite3.SQLITE_CREATE_VTABLE, sqlite3.SQLITE_DROP_VTABLE}
+    if action in deny:
+        return sqlite3.SQLITE_DENY
+    return sqlite3.SQLITE_OK
+
+
 def _run(setup: str, sql: str, check_tables: list | None):
     con = sqlite3.connect(":memory:")
     try:
+        con.set_authorizer(_authorizer)
+        steps = [0]
+
+        def progress():
+            steps[0] += 1
+            return 1 if steps[0] > _SQL_BUDGET else 0
+        con.set_progress_handler(progress, 10000)
         con.executescript(setup)
         cur = con.cursor()
-        stmts = [s for s in sql.strip().rstrip(";").split(";") if s.strip()]
+        stmts = _split_statements(sql)
         rows = None
         for st in stmts:
             cur.execute(st)

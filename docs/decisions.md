@@ -79,7 +79,7 @@ MCP Apps 规范 2026-01-26 版（`specification/2026-01-26/apps.mdx`，github.co
 | 宿主 | 方式 | 状态 |
 |---|---|---|
 | Claude Code | `claude mcp add --scope user` | 已接入，`claude mcp list` 显示 Connected；纯文字 |
-| Claude 桌面版 | 桌面扩展包 `/Users/raelon/Drives/D-DevWorkspace/01-活跃项目/07-算法学习与教育/learnforge/dist/learnforge.mcpb`（双击安装，由桌面版自己管理） | 已用官方 `mcpb validate` / `mcpb pack` 校验打包，2026-10-24 安装成功，11 个工具全部连上；题卡能否显示随聊天所用的模型变化（实测两次，同一个服务进程）：Sonnet 5.5 的对话里只出现一行带 🖥 图标的工具调用、没有题卡；Opus 5.5 的对话里题卡直接显示。服务端两次完全一样，差别在宿主或模型一侧；样本只有各一次，原因未确认。**不要手改 `claude_desktop_config.json`**：2026-10-24 写进去的 `mcpServers` 三分钟后被运行中的桌面版用内存里的设置覆盖掉了 |
+| Claude 桌面版 | 桌面扩展包 `dist/learnforge.mcpb`（双击安装，由桌面版自己管理） | 已用官方 `mcpb validate` / `mcpb pack` 校验打包，2026-10-24 安装成功，11 个工具全部连上；题卡能否显示随聊天所用的模型变化（实测两次，同一个服务进程）：Sonnet 5.5 的对话里只出现一行带 🖥 图标的工具调用、没有题卡；Opus 5.5 的对话里题卡直接显示。服务端两次完全一样，差别在宿主或模型一侧；样本只有各一次，原因未确认。**不要手改 `claude_desktop_config.json`**：2026-10-24 写进去的 `mcpServers` 三分钟后被运行中的桌面版用内存里的设置覆盖掉了 |
 | Codex | `~/.codex/config.toml` 的 `[mcp_servers.learnforge]` | 已写入（备份 `config.toml.bak-时间戳`），`codex mcp list` 显示 enabled；纯文字 |
 | DeepSeek Harness | 设置 → 插件 → MCP 管理，stdio | 没自动改：配置写在 `cordis.patch.yml`，格式没有公开文档，用 GUI 加更稳 |
 | ChatGPT | 只连公网 HTTPS 的远程 MCP | 没做：需要把服务放到公网或做内网穿透，数据会离开本机，要另行设计 |
@@ -104,3 +104,21 @@ MCP Apps 规范 2026-01-26 版（`specification/2026-01-26/apps.mdx`，github.co
 2. 给别人用的版本：扩展包改成 `uv` 类型（manifest 0.4），把引擎源码和 pyproject 一起打进去，宿主自己装依赖；首次运行自动建数据仓库并带上学科包。现在这个包只是调用本机已装的 `lf`。
 3. 桌面软件：用 Tauri 把 `lf serve` 包成一个双击就开的应用（期末后）。
 4. 远程版（给 ChatGPT 和手机）：数据要离开本机，等有人要用再设计。
+
+---
+
+# v2.0 工程底座择优合入与 AI 原生演进决议（2026-12-08）
+
+## 1. v2.0 工程底座合入原则
+
+- 以最稳健的工程主干（SQLite WAL 索引、崩溃安全账本、模块代理沙箱、来源审计、去偏体检、FSRS 语块卡、40 个 MCP 工具与 REST/SSE）为基础，合入跨平台沙箱容错（`RLIMIT_AS` 异常兜底 + macOS `ps` RSS 看门狗）、来源 `sources/` 相对路径自动解析、诊断边界修正、德语语块包纯化，以及工作台关键交互修复（主客观混提交卷不阻塞 + 主观题 AI 批改/免费 AI 复制导入、系统深浅色首次不写死 `localStorage`、切学科清理脏状态、关键词即时检索、关系代数/德语快捷符号条、沙箱使用引导）。
+
+## 2. 下一阶段（AI 原生架构重设计）已定路线
+
+完整决议见 [docs/AI_NATIVE_ARCHITECTURE_RESOLUTION.md](AI_NATIVE_ARCHITECTURE_RESOLUTION.md)，核心结论：
+
+1. **学习效果优先于 AI 生成**：已有经核查的优质外部资源（课程、文档、视频片段等，可选联动 `VideoTranscript` / `CommentMiner`）时优先推荐原始资源，不强迫 AI 重写低质教材。
+2. **现代前端工程 + 零 Node 终端部署**：保留全部现有 Python 后端引擎、学习数据、确定性验算器、Human Skill、MCP 与 CLI；前端转向 **Vite + React + TypeScript**，按最小必要职责评估复用 `assistant-ui`、A2UI、MCP Apps、AG-UI，由 **GitHub Actions** 预构建静态产物并交由 `lf serve` 托管，普通用户无需安装 Node.js。
+3. **双入口开放协议架构**：优先复用 DeepSeek Harness（P0）、Orca（P1）、OpenCode（P1）等成熟开源项目，经 ACP / MCP / 官方 SDK 驱动同一套 `LearnForge Core`；不自研完整 Agent 运行时，保留 API 与免费 AI 复制导入兜底。
+4. **预留教学媒介扩展协议**：统一预留资源检索/核查/推荐、交互组件、音频、动画（Manim）与视频（givemotion）生成工具扩展接口。
+

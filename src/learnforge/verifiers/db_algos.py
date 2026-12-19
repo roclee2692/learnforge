@@ -24,16 +24,25 @@ def _attrs(s) -> frozenset:
 
 
 def _fds(fds) -> list:
-    """接受 "A->BC; CD->E"、["A->BC", ...]、[["A","BC"], ...]，返回 [(X, Y)]。"""
+    """接受 "A->BC; CD->E"、["A->BC", ...]、[["A","BC"], ...]，返回 [(X, Y)]。
+
+    写法非法（没有箭头、箭头多于一个、左部或右部为空）时抛 ValueError，不静默算出错值。
+    """
     if isinstance(fds, str):
         fds = [f for f in re.split(r"[;；\n]+", fds) if f.strip()]
     out = []
     for f in fds:
         if isinstance(f, str):
-            lhs, rhs = re.split(r"\s*(?:->|→|=>)\s*", f.strip())
-            out.append((_attrs(lhs), _attrs(rhs)))
+            parts = re.split(r"\s*(?:->|→|=>)\s*", f.strip())
+            if len(parts) != 2:
+                raise ValueError(f"函数依赖写法不对：{f!r}（应形如 A->BC，恰好一个箭头）")
+            lhs, rhs = parts
         else:
-            out.append((_attrs(f[0]), _attrs(f[1])))
+            lhs, rhs = f[0], f[1]
+        left, right = _attrs(lhs), _attrs(rhs)
+        if not left or not right:
+            raise ValueError(f"函数依赖的左部和右部都不能为空：{f!r}")
+        out.append((left, right))
     return out
 
 
@@ -342,6 +351,8 @@ def serializable(schedule) -> dict:
     两个操作冲突 = 不同事务、同一数据、至少一个是写。按冲突先后画前驱图，无环即冲突可串行化。
     """
     ops = [(m.group(1).lower(), int(m.group(2)), m.group(3)) for m in _OP.finditer(schedule)]
+    if not ops:
+        raise ValueError("调度串里没有解析到任何读写操作（应形如 r1(A) w2(A)）")
     txns = sorted({t for _, t, _ in ops})
     edges = set()
     reasons = []
@@ -375,11 +386,14 @@ def recovery(log: list) -> dict:
 
     log 每行一条：<T1 start>、<T1,A,10,20>（旧值,新值）、<T1 commit>、<T1 abort>、<checkpoint>
     或 <checkpoint T1,T2>（记录检查点时活跃的事务）。最后一条之后发生故障。
-    检查点之前已提交的事务：不用处理；检查点之后提交的：REDO；故障时未提交的：UNDO。
+    检查点之前已提交或已中止（回滚完成）的事务：不用处理；检查点之后提交的：REDO；
+    故障时未结束的（含检查点之后才 abort 的）：UNDO。
+    只在检查点活跃列表里出现的事务也要纳入扫描范围（它们的 start 可能在日志摘录之前）。
     """
     if isinstance(log, str):
         log = [l for l in log.splitlines() if l.strip()]
     committed_at: dict = {}
+    aborted_at: dict = {}
     seen: list = []
     last_cp = -1
     for i, raw in enumerate(log):
@@ -387,6 +401,10 @@ def recovery(log: list) -> dict:
         low = s.lower()
         if low.startswith("checkpoint"):
             last_cp = i
+            for name in re.findall(r"T\d+", s, re.I):
+                t = name.upper()
+                if t not in seen:
+                    seen.append(t)
             continue
         m = re.match(r"(T\d+)", s, re.I)
         if not m:
@@ -396,9 +414,13 @@ def recovery(log: list) -> dict:
             seen.append(t)
         if re.search(r"\bcommit\b", low):
             committed_at[t] = i
+        elif re.search(r"\babort\b", low):
+            aborted_at[t] = i
     redo = [t for t in seen if t in committed_at and committed_at[t] > last_cp]
-    done = [t for t in seen if t in committed_at and committed_at[t] <= last_cp]
-    undo = [t for t in seen if t not in committed_at]
+    done = [t for t in seen if t not in redo and
+            ((t in committed_at and committed_at[t] <= last_cp)
+             or (t in aborted_at and aborted_at[t] <= last_cp))]
+    undo = [t for t in seen if t not in redo and t not in done]
     return {"redo": redo, "undo": undo, "ignore": done,
             "note": "先反向扫描执行 UNDO，再正向扫描执行 REDO"}
 
@@ -441,12 +463,103 @@ def check_nf(given, R, fds) -> dict:
 
 
 def check_set(given, expected) -> dict:
-    """判分：集合相等（事务列表、进程列表等）。"""
-    if isinstance(given, str):
-        given = [g for g in re.split(r"[,，、;\s]+", given) if g]
-    norm = lambda xs: {str(x).strip().upper() for x in xs}
+    """判分：集合相等（事务列表、进程列表等）。expected 也接受逗号/分号分隔的字符串。"""
+    split = lambda xs: [g for g in re.split(r"[,，、;\s]+", xs) if g] if isinstance(xs, str) else xs  # noqa: E731
+    given, expected = split(given), split(expected)
+    norm = lambda xs: {str(x).strip().upper() for x in xs}  # noqa: E731
     ok = norm(given) == norm(expected)
-    return {"correct": ok, "reason": "" if ok else f"应为 {sorted(expected)}"}
+    return {"correct": ok, "reason": "" if ok else f"应为 {sorted(norm(expected))}"}
+
+
+# ---------------------------------------------------------------- 机械证明器（逐步推导轨迹）
+
+def canonical_cover(fds) -> dict:
+    """函数依赖最小覆盖（Canonical Cover）机械推导：右部单属性化 → 去左部多余属性 → 去冗余依赖，逐步 trace。"""
+    F = _fds(fds)
+    trace = []
+    G = []
+    for fd in _split(F):
+        if fd not in G and not fd[1] <= fd[0]:
+            G.append(fd)
+    trace.append({"step": "split_rhs", "cover": [_fmt_fd(f) for f in G]})
+    for i, (l, r) in enumerate(G):
+        lhs = set(l)
+        for a in sorted(l):
+            if len(lhs) > 1 and r <= _closure(frozenset(lhs - {a}), G):
+                lhs.discard(a)
+                trace.append({"step": "remove_extraneous_lhs", "fd": _fmt_fd((l, r)),
+                              "removed": a, "now": _fmt_fd((frozenset(lhs), r))})
+        G[i] = (frozenset(lhs), r)
+    dedup = []
+    for fd in G:
+        if fd not in dedup:
+            dedup.append(fd)
+    G = dedup
+    i = 0
+    while i < len(G):
+        rest = G[:i] + G[i + 1:]
+        if G[i][1] <= _closure(G[i][0], rest):
+            trace.append({"step": "remove_redundant_fd", "removed": _fmt_fd(G[i])})
+            G = rest
+        else:
+            i += 1
+    return {"cover": [_fmt_fd(f) for f in G], "trace": trace}
+
+
+def candidate_keys_proof(R, fds) -> dict:
+    """候选码全集枚举机械证明：必含属性（只在左部/两边都不出现）+ 逐层扩展闭包判定，trace。"""
+    R, F = _attrs(R), _fds(fds)
+    only_left = {a for a in R if any(a in l for l, _ in F) and not any(a in r for _, r in F)}
+    neither = {a for a in R if not any(a in l or a in r for l, r in F)}
+    must = frozenset(only_left | neither)
+    trace = [{"step": "must_have", "only_left": sorted(only_left), "neither": sorted(neither),
+              "must": _fmt(must)}]
+    ks = _keys(R, F)
+    for k in ks:
+        trace.append({"step": "candidate_key", "key": _fmt(k), "closure": _fmt(_closure(k, F)),
+                      "covers_R": _closure(k, F) >= R})
+    prime = frozenset().union(*ks) if ks else frozenset()
+    return {"keys": sorted(_fmt(k) for k in ks), "prime": _fmt(prime),
+            "nonprime": _fmt(R - prime), "trace": trace}
+
+
+def chase_proof(R, fds, schemas) -> dict:
+    """Chase 算法无损连接机械检验：构造初始表（a_j / b_ij），逐条 FD 等同符号，输出每步推导与最终全 a 行判定。"""
+    R, F = _attrs(R), _fds(fds)
+    S = [_attrs(s) for s in schemas]
+    attrs = sorted(R)
+    rows = [{a: ("a", a) if a in s else ("b", i, a) for a in attrs} for i, s in enumerate(S)]
+
+    def snap():
+        return [[("a" if row[a][0] == "a" else f"b{row[a][1]}") + str(j)
+                 for j, a in enumerate(attrs)] for row in rows]
+
+    trace = [{"step": "init", "attributes": attrs, "table": snap()}]
+    changed = True
+    while changed:
+        changed = False
+        for l, r in F:
+            groups: dict = {}
+            for ri, row in enumerate(rows):
+                groups.setdefault(tuple(row[a] for a in sorted(l)), []).append(ri)
+            for grp in groups.values():
+                if len(grp) < 2:
+                    continue
+                for a in r:
+                    vals = {rows[ri][a] for ri in grp}
+                    if len(vals) > 1:
+                        target = ("a", a) if ("a", a) in vals else min(vals)
+                        for ri in grp:
+                            if rows[ri][a] != target:
+                                rows[ri][a] = target
+                                changed = True
+                        trace.append({"step": "equate", "fd": _fmt_fd((l, r)), "attribute": a,
+                                      "rows": grp, "to": "a" if target[0] == "a" else f"b{target[1]}",
+                                      "table": snap()})
+    lossless = any(all(row[a] == ("a", a) for a in attrs) for row in rows)
+    trace.append({"step": "result", "lossless": lossless,
+                  "note": "存在一行全为 a 符号即无损连接" if lossless else "无全 a 行，有损"})
+    return {"lossless": lossless, "attributes": attrs, "final_table": snap(), "trace": trace}
 
 
 REGISTRY = {
@@ -462,8 +575,16 @@ REGISTRY = {
     "db.normal_form": normal_form,
     "db.decompose_3nf": decompose_3nf,
     "db.decompose_bcnf": decompose_bcnf,
+    "db.normalize_3nf": decompose_3nf,
+    "db.normalize_bcnf": decompose_bcnf,
     "db.lossless": lossless,
     "db.check_decomposition": check_decomposition,
     "db.serializable": serializable,
     "db.recovery": recovery,
+    "db.canonical_cover": canonical_cover,
+    "db.candidate_keys_proof": candidate_keys_proof,
+    "db.candidate_keys_all": candidate_keys_proof,
+    "db.keys_all": keys,
+    "db.chase_proof": chase_proof,
+    "db.chase_lossless": chase_proof,
 }
