@@ -10,3 +10,7 @@ desktop/.venv/
 web/node_modules/
 relay/
 *.log
+
+*.lock
+src/learnforge/ledger/
+desktop/learnforge/ledger/
